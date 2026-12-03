@@ -17,6 +17,99 @@ const relation = (id, kind, from, to, extra) => ({
 });
 
 {
+  const models = {
+    person: { id: 'person', kind: 'c4person', name: '구매 담당자', c4Description: 'First line\r\nSecond line' },
+    erp: { id: 'erp', kind: 'c4system', name: 'ERP', c4Description: 'Handles billing & approvals' },
+    identity: { id: 'identity', kind: 'c4system', name: 'Identity Provider' },
+    login: { id: 'login', kind: 'c4relationship', name: ' Signs in ', c4Technology: 'HTTPS' },
+  };
+  const diagram = {
+    type: 'c4context',
+    elements: [
+      { id: 'e-1', modelId: 'person' },
+      { id: 'identity', modelId: 'identity' },
+      { id: 'e_1', modelId: 'erp', c4ContextFocus: true },
+      element('note', 'note', 'Private note'),
+    ],
+    relations: [
+      { id: 'r', modelId: 'login', from: 'e-1', to: 'e_1' },
+      relation('note-link', 'notelink', 'note', 'e_1'),
+    ],
+  };
+
+  assert.equal(exportMermaid(diagram, models), [
+    'C4Context',
+    '  Person(c4_e_1, "구매 담당자", "First line<br/>Second line")',
+    '  System_Ext(c4_identity, "Identity Provider", "")',
+    '  System(c4_e_1_2, "ERP", "Handles billing & approvals")',
+    '  Rel(c4_e_1, c4_e_1_2, "Signs in", "HTTPS")',
+    '',
+  ].join('\n'));
+  delete diagram.elements[2].c4ContextFocus;
+  assert.match(exportMermaid(diagram, models), /System\(c4_identity, "Identity Provider"/);
+}
+
+{
+  const diagram = {
+    type: 'c4container',
+    elements: [
+      element('erp', 'c4system', 'ERP "Billing"', { c4Boundary: true, c4Description: 'Scope' }),
+      element('person', 'c4person', 'Employee'),
+      element('api', 'c4container', 'Billing API', {
+        parentId: 'erp', c4Technology: 'Spring Boot', c4Description: 'Validates <invoices>',
+      }),
+      element('database', 'c4container', 'Billing DB', {
+        parentId: 'erp', c4ContainerType: 'database', c4Description: 'Stores invoices',
+      }),
+      element('external', 'c4system', 'Identity Provider'),
+    ],
+    relations: [
+      relation('request', 'c4relationship', 'person', 'api', { name: 'Submits invoices', c4Technology: 'HTTPS' }),
+      relation('store', 'c4relationship', 'api', 'database', { name: 'Writes', c4Technology: 'JDBC' }),
+      relation('replicate', 'c4relationship', 'api', 'database', { name: 'Replicates', c4Technology: 'TCP' }),
+      relation('return', 'c4relationship', 'database', 'api', { name: 'Acknowledges' }),
+      relation('boundary-relation', 'c4relationship', 'external', 'erp'),
+      relation('missing-endpoint', 'c4relationship', 'missing', 'database'),
+    ],
+  };
+
+  assert.equal(exportMermaid(diagram, {}), [
+    'C4Container',
+    '  Person(c4_person, "Employee", "")',
+    '  System_Ext(c4_external, "Identity Provider", "")',
+    '  System_Boundary(c4_erp, "ERP “Billing”<br/>Scope") {',
+    '    Container(c4_api, "Billing API", "Spring Boot", "Validates #lt;invoices#gt;")',
+    '    ContainerDb(c4_database, "Billing DB", "", "Stores invoices")',
+    '  }',
+    '  Rel(c4_person, c4_api, "Submits invoices", "HTTPS")',
+    '  Rel(c4_api, c4_database, "Writes [JDBC]<br/>Replicates [TCP]")',
+    '  Rel(c4_database, c4_api, "Acknowledges", "")',
+    '',
+  ].join('\n'));
+}
+
+{
+  const emptyContainer = {
+    type: 'c4container',
+    elements: [element('erp', 'c4system', 'ERP', { c4Boundary: true, c4Description: 'Scope' })],
+    relations: [],
+  };
+  assert.equal(exportMermaid(emptyContainer, {}), [
+    'C4Container',
+    '  System_Boundary(c4_erp, "ERP<br/>Scope") {',
+    '    UpdateLayoutConfig($c4ShapeInRow="4")',
+    '  }',
+    '',
+  ].join('\n'));
+  const contextWithOnlyNotes = {
+    type: 'c4context',
+    elements: [element('note', 'note', 'Private note')],
+    relations: [],
+  };
+  assert.equal(exportMermaid(contextWithOnlyNotes, {}), 'C4Context\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
+}
+
+{
   const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [
