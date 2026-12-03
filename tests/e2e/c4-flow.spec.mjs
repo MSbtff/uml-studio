@@ -131,9 +131,14 @@ test('C4 diagrams share one system through editing, SQLite recovery, and SVG exp
 });
 
 async function dragSelectedRelationshipTarget(page, target, position) {
-  const endpoint = await page.locator('#canvas [data-endpoint="dst"]').last().boundingBox();
-  const box = await target.boundingBox();
-  if (!endpoint || !box) throw new Error('The relationship handle or drop target is missing.');
+  const handle = page.locator('#canvas [data-endpoint="dst"]').last();
+  let endpoint;
+  let box;
+  await expect(async () => {
+    [endpoint, box] = await Promise.all([handle.boundingBox(), target.boundingBox()]);
+    expect(endpoint, 'Relationship handle bounds').not.toBeNull();
+    expect(box, 'Drop target bounds').not.toBeNull();
+  }).toPass({ timeout: 8000 });
   await page.mouse.move(endpoint.x + endpoint.width / 2, endpoint.y + endpoint.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + (position?.x ?? box.width / 2), box.y + (position?.y ?? box.height / 2), { steps: 12 });
