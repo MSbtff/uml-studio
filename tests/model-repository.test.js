@@ -561,4 +561,25 @@ DERIVED_VIEW_KINDS.concat(['timingstate']).forEach(kind => {
   assert.equal(repo.createViewForModel('controller').parentId, boundary.id);
 }
 
+{
+  const boundary = { id: 'scope', modelId: 'billing', c4Boundary: true, x: 96, y: 64, w: 512, h: 192 };
+  const models = {
+    service: { id: 'service', kind: 'class', name: 'Service' },
+    repository: { id: 'repository', kind: 'interface', name: 'Repository' },
+    status: { id: 'status', kind: 'enumeration', name: 'Status' },
+  };
+  const diagram = { id: 'code', type: 'c4code', elements: [], relations: [] };
+  const { repo } = harness({ diagram, models });
+  assert.equal(repo.createViewForModel('service'), null);
+  diagram.elements.push(boundary);
+  const placed = Object.keys(models).map(id => {
+    const view = repo.createViewForModel(id);
+    assert.equal(view.modelId, id);
+    assert.equal(view.parentId, boundary.id);
+    assert.equal(view.c4OwnerModelId, undefined);
+    diagram.elements.push(view);
+    return [view.x, view.y];
+  });
+  assert.deepEqual(placed, [[128, 128], [352, 128], [128, 256]]);
+}
 console.log('model repository tests: ok');

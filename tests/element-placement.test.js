@@ -352,4 +352,15 @@ const owner = (kind, extra = {}) => ({ id: `${kind}-owner`, kind, x: 40, y: 60, 
   assert.equal(diagram.elements[1].c4OwnerModelId, boundary.modelId);
 }
 
+{
+  const boundary = { id: 'scope', modelId: 'billing', kind: 'c4component', c4Boundary: true,
+    x: 100, y: 100, w: 500, h: 320 };
+  const { placement, diagram } = harness({ diagram: { type: 'c4code', elements: [boundary] } });
+  placement.placeElementForTool({ x: 20, y: 20 }, 'class', null);
+  assert.equal(diagram.elements.length, 1);
+  assert.match(statuses.at(-1), /컴포넌트 경계 안/);
+  placement.placeElementForTool({ x: 200, y: 200 }, 'interface', null);
+  assert.equal(diagram.elements[1].parentId, boundary.id);
+  assert.equal(diagram.elements[1].c4OwnerModelId, undefined);
+}
 console.log('element placement tests: ok');

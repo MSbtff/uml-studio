@@ -110,6 +110,8 @@ const dependencies = {
   switchDiagram: noop,
   openC4Container: noop,
   openC4Component: noop,
+  openC4Code: noop,
+  c4ComponentFor: noop,
   c4ContextFor: noop,
   c4ContainerFor: noop,
   addC4ContextViews: noop,

@@ -253,7 +253,7 @@ function createSelectionEditingModule() {
       const usable = src.elements.filter(view => {
         const kind = kindOf(view);
         if (view.c4Boundary || !diagramAllowsElementKind(d.type, kind)) return false;
-        if (kind === ownedKind) return !!boundary;
+        if (c4Model.scopeContainsKind(d.type, kind)) return !!boundary;
         if (kind !== 'c4container') return true;
         const model = view.modelId && state.models[view.modelId];
         return sameProject && !!model && c4Model.canPlaceScopedModel(d, model);
@@ -272,7 +272,8 @@ function createSelectionEditingModule() {
         const source: Omit<DiagramModel, 'id'> = sourceModels[oldId] || { kind: 'note', name: 'Imported Element' };
         const changesC4Owner = source.kind === ownedKind && source.c4OwnerModelId !== boundary?.modelId;
         const sharedC4Container = d.type === 'c4component' && source.kind === 'c4container';
-        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system' || sharedC4Container;
+        const sharedCodeClassifier = d.type === 'c4code' && c4Model.scopeContainsKind(d.type, source.kind);
+        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system' || sharedC4Container || sharedCodeClassifier;
         if (sameProject && state.models[oldId] && reuseModel && !changesC4Owner) return oldId;
         if (!modelIdMap[oldId]) {
           const nextId = modelUid();
@@ -316,7 +317,7 @@ function createSelectionEditingModule() {
       usable.forEach((source, index) => {
         const pasted = newEls[index];
         delete pasted.c4ContextFocus;
-        if (pasted.kind === ownedKind) pasted.parentId = boundary?.id;
+        if (c4Model.scopeContainsKind(d.type, pasted.kind)) pasted.parentId = boundary?.id;
         else if (source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
         else delete pasted.parentId;
         if (d.type === 'c4component' && boundary
@@ -327,7 +328,12 @@ function createSelectionEditingModule() {
         }
       });
       const relationIdMap: Record<string, string> = Object.create(null);
-      const sourceRelations = (src.relations || []).filter(r => idMap[r.from] && idMap[r.to]);
+      const kinds = new Map(usable.map(view => [view.id, kindOf(view)]));
+      const sourceRelations = (src.relations || []).filter(relation => {
+        if (!idMap[relation.from] || !idMap[relation.to]) return false;
+        const kind = (relation.modelId && sourceModels[relation.modelId]?.kind) || relation.kind;
+        return d.type !== 'c4code' || c4Model.isCodeRelationship(kind, kinds.get(relation.from), kinds.get(relation.to));
+      });
       const newRels = sourceRelations.map(r => {
         const id = uid();
         relationIdMap[r.id] = id;

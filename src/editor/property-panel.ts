@@ -25,6 +25,8 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   switchDiagram(id: string, selection?: string[]): void;
   openC4Container(system: DiagramElement): void;
   openC4Component(container: DiagramElement): void;
+  openC4Code(component: DiagramElement): void;
+  c4ComponentFor(component: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
   c4ContainerFor(container: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
   c4ContextFor(system: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
   addC4ContextViews(context: EditorDiagram): void;
@@ -121,6 +123,8 @@ function createPropertyPanelModule() {
   "switchDiagram",
   "openC4Container",
   "openC4Component",
+  "openC4Code",
+  "c4ComponentFor",
   "c4ContextFor",
   "c4ContainerFor",
   "addC4ContextViews",
@@ -207,6 +211,8 @@ function createPropertyPanelModule() {
       switchDiagram,
       openC4Container,
       openC4Component,
+      openC4Code,
+      c4ComponentFor,
       c4ContextFor,
       c4ContainerFor,
       addC4ContextViews,
@@ -648,6 +654,16 @@ function createPropertyPanelModule() {
             document.getElementById('canvas-wrap')?.focus();
           });
         }
+      } else if (element.kind === 'c4component') {
+        if (diagram.type === 'c4component') {
+          c4Action(box, uiLabel('Open Code Diagram', '코드 다이어그램 열기'), () => openC4Code(element));
+        } else if (element.c4Boundary) {
+          const parent = c4ComponentFor(element);
+          if (parent) c4Action(box, uiLabel('Open Component Diagram', '컴포넌트 다이어그램 열기'), () => {
+            switchDiagram(parent.diagram.id, [parent.view.id]);
+            document.getElementById('canvas-wrap')?.focus();
+          });
+        }
       } else if (element.kind === 'c4system' && diagram.type === 'c4context') {
         c4Action(box, uiLabel('Open Container Diagram', '컨테이너 다이어그램 열기'), () => openC4Container(element));
         if (c4Model.contextSystem(diagram) !== element) {
@@ -678,8 +694,7 @@ function createPropertyPanelModule() {
         const kind = document.createElement('span');
         kind.className = 'prop-kind';
         kind.textContent = e.c4Boundary
-          ? (e.kind === 'c4container' ? uiLabel('Container Boundary', '컨테이너 경계')
-            : uiLabel('Software System Boundary', '소프트웨어 시스템 경계'))
+          ? c4Model.boundaryLabel(e.kind)
           : diagramKindLabel(e.kind === 'lifeline' && e.isActor ? 'actor' : e.kind);
         box.appendChild(kind);
         const usage = document.createElement('div');
@@ -1547,7 +1562,7 @@ function createPropertyPanelModule() {
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
-        if (r.kind === 'c4relationship' && c4Model.diagramScope(dg().type)) {
+        if (r.kind === 'c4relationship' && c4Model.diagramScope(dg().type)?.ownedKind) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => { r.c4Technology = value; })));
         }

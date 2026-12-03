@@ -417,12 +417,15 @@ function createElementPlacementModule() {
       const diagram = dg();
       const ownedKind = c4Model.diagramScope(diagram.type)?.ownedKind;
       const scope = c4Model.scopeBoundary(diagram);
-      const boundary = tool === ownedKind ? scope : undefined;
+      const contained = c4Model.scopeContainsKind(diagram.type, tool);
+      const boundary = contained ? scope : undefined;
       const insideScope = scope && p.x >= scope.x && p.y >= scope.y && p.x <= scope.x + scope.w && p.y <= scope.y + scope.h;
-      if (tool === ownedKind && !insideScope) {
-        flashStatus(tool === 'c4component'
-          ? uiText('Click inside the container boundary to place a component.', '컨테이너 경계 안을 클릭해 컴포넌트를 배치하세요')
-          : uiText('Click inside the system boundary to place a container.', '시스템 경계 안을 클릭해 컨테이너를 배치하세요'));
+      if (contained && !insideScope) {
+        flashStatus(diagram.type === 'c4code'
+          ? uiText('Click inside the component boundary to place a code element.', '컴포넌트 경계 안을 클릭해 코드 요소를 배치하세요')
+          : tool === 'c4component'
+            ? uiText('Click inside the container boundary to place a component.', '컨테이너 경계 안을 클릭해 컴포넌트를 배치하세요')
+            : uiText('Click inside the system boundary to place a container.', '시스템 경계 안을 클릭해 컨테이너를 배치하세요'));
         return;
       }
       if (diagram.type === 'c4component' && insideScope && (tool === 'c4person' || tool === 'c4system')) {
@@ -433,7 +436,7 @@ function createElementPlacementModule() {
       const e = adoptView(createElement(tool, snap(p.x), snap(p.y)));
       if (boundary) {
         e.parentId = boundary.id;
-        e.c4OwnerModelId = boundary.modelId;
+        if (ownedKind) e.c4OwnerModelId = boundary.modelId;
       }
       if (diagram.type === 'c4context' && tool === 'c4system' && !c4Model.contextSystem(diagram)) {
         e.c4ContextFocus = true;

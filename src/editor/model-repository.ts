@@ -187,9 +187,18 @@ function createModelRepositoryModule() {
       const boundary = c4Model.scopeBoundary(diagram);
       const outside = diagram.type === 'c4component' && boundary
         && (model.kind === 'c4container' || model.kind === 'c4person' || model.kind === 'c4system');
-      if (outside && !bounds) {
+      const contained = boundary && c4Model.scopeContainsKind(diagram.type, model.kind);
+      const code = diagram.type === 'c4code' && contained;
+      if (!bounds && (outside || code)) {
         const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
-        bounds = findContextViewBounds(minW, minH, boundary, diagram.elements);
+        if (code) {
+          const left = snapUp(boundary.x + C4_VIEW_GAP);
+          const top = snapUp(boundary.y + 64);
+          const right = Math.min(CANVAS_W, Math.max(boundary.x + boundary.w, left + minW + C4_VIEW_GAP));
+          bounds = findC4ViewBounds(minW, minH, diagram.elements.filter(view => view !== boundary), left, top, right);
+        } else {
+          bounds = findContextViewBounds(minW, minH, boundary, diagram.elements);
+        }
         if (!bounds) return null;
       }
       const centre = bounds ?? viewportCentre();
@@ -202,10 +211,12 @@ function createModelRepositoryModule() {
         y: Math.max(DEFAULT_VIEW_SIZE.margin, y),
         w: bounds?.w ?? 0, h: bounds?.h ?? 0, fill: FILL_DEFAULT,
       };
-      if (model.kind === c4Model.diagramScope(diagram.type)?.ownedKind && boundary) {
+      if (contained) {
         view.parentId = boundary.id;
-        view.x = Math.min(view.x, boundary.x + boundary.w - 216);
-        view.y = Math.min(view.y, boundary.y + boundary.h - 96);
+        if (!code) {
+          view.x = Math.min(view.x, boundary.x + boundary.w - 216);
+          view.y = Math.min(view.y, boundary.y + boundary.h - 96);
+        }
       }
       if (VIEW_PRESETS[model.kind]) Object.assign(view, VIEW_PRESETS[model.kind]);
       if (model.kind === 'boundary' && dg().type === 'deployment') view.fill = '#ffffff';
@@ -216,20 +227,24 @@ function createModelRepositoryModule() {
 
     function findContextViewBounds(w: number, h: number, boundary: DiagramBounds, occupied: DiagramBounds[]) {
       const gap = C4_VIEW_GAP;
-      const preferredY = snapUp(boundary.y + boundary.h + gap);
-      const rows = [...new Set([gap, preferredY, ...occupied.map(view => snapUp(view.y + view.h + gap))])]
+      return findC4ViewBounds(w, h, occupied, gap, gap, CANVAS_W, snapUp(boundary.y + boundary.h + gap));
+    }
+
+    function findC4ViewBounds(w: number, h: number, occupied: DiagramBounds[], left: number, top: number, right: number, preferredY = top) {
+      const gap = C4_VIEW_GAP;
+      const rows = [...new Set([top, preferredY, ...occupied.map(view => snapUp(view.y + view.h + gap))])]
         .sort((a, b) => a - b);
       const rowOrder = rows.filter(y => y >= preferredY).concat(rows.filter(y => y < preferredY));
       const obstacles = occupied.slice().sort((a, b) => a.x - b.x);
       for (const y of rowOrder) {
-        if (y < gap || y + h + gap > CANVAS_H) continue;
-        let x = gap;
+        if (y < top || y + h + gap > CANVAS_H) continue;
+        let x = left;
         for (const obstacle of obstacles) {
           if (obstacle.y + obstacle.h + gap <= y || y + h + gap <= obstacle.y) continue;
           if (x + w + gap <= obstacle.x) break;
           x = Math.max(x, snapUp(obstacle.x + obstacle.w + gap));
         }
-        if (x + w + gap <= CANVAS_W) return { x, y, w, h };
+        if (x + w + gap <= right) return { x, y, w, h };
       }
       return undefined;
     }

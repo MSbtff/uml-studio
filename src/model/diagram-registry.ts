@@ -29,6 +29,7 @@ function createDiagramRegistry() {
     c4context:  { label: 'C4 System Context', labelKo: 'C4 시스템 컨텍스트', code: 'L1', color: '#225085' },
     c4container:{ label: 'C4 Container', labelKo: 'C4 컨테이너', code: 'L2', color: '#35739c', fromContext: true },
     c4component:{ label: 'C4 Component', labelKo: 'C4 컴포넌트', code: 'L3', color: '#457d9e', fromContext: true },
+    c4code:     { label: 'C4 Code', labelKo: 'C4 코드', code: 'L4', color: '#557f9b', fromContext: true },
     dfd:        { label: 'Data Flow Diagram', labelKo: '데이터 흐름 다이어그램', code: 'DF', color: '#3a8fb0' },
     mindmap:    { label: 'Mindmap', labelKo: '마인드맵', code: 'MM', color: '#d1863a' },
     state:      { label: 'State Machine Diagram', labelKo: '상태 머신 다이어그램', code: 'SM', color: '#5b72b2' },
@@ -38,10 +39,13 @@ function createDiagramRegistry() {
     timing:     { label: 'Timing Diagram', labelKo: '타이밍 다이어그램', code: 'TM', color: '#ad6b3d' },
   };
 
+  const codeClassifiers = ['class', 'interface', 'enumeration'];
+  const classRelations = ['association', 'directed', 'generalization', 'realization', 'dependency', 'aggregation', 'composition', 'notelink'];
+
   const DIAGRAM_TOOLS: Record<string, { elements: string[]; reuseElements?: string[]; hiddenElements?: string[]; relations: string[] }> = {
     class: {
-      elements: ['class', 'interface', 'enumeration', 'package', 'note'],
-      relations: ['association', 'directed', 'generalization', 'realization', 'dependency', 'aggregation', 'composition', 'notelink'],
+      elements: [...codeClassifiers, 'package', 'note'],
+      relations: [...classRelations],
     },
     package: {
       elements: ['package', 'model', 'subsystem', 'note'],
@@ -138,6 +142,10 @@ function createDiagramRegistry() {
       reuseElements: ['c4container'],
       relations: ['c4relationship', 'notelink'],
     },
+    c4code: {
+      elements: [...codeClassifiers, 'note'],
+      relations: [...classRelations],
+    },
     dfd: {
       elements: ['process', 'external', 'datastore', 'note'],
       relations: ['dataflow', 'notelink'],
@@ -168,6 +176,10 @@ function createDiagramRegistry() {
     },
   };
 
+  function isCodeClassifier(kind: unknown) {
+    return typeof kind === 'string' && codeClassifiers.includes(kind);
+  }
+
   function diagramAllowsElementKind(type: string, kind: string) {
     const tools = DIAGRAM_TOOLS[type];
     return !!tools && (tools.elements.includes(kind) || (tools.reuseElements || []).includes(kind));
@@ -190,6 +202,7 @@ function createDiagramRegistry() {
   return {
     DIAGRAM_META,
     DIAGRAM_TOOLS,
+    isCodeClassifier,
     diagramAllowsElementKind,
     diagramAllowsRelationKind,
     registeredElementKinds,

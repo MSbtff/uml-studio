@@ -360,4 +360,17 @@ assert.throws(() => create({}), /dg/);
   assert.equal(h.rules.relationError('notelink', v('a', 'note'), v('b', 'class')), '');
 }
 
+{
+  const { rules } = harness({ id: 'l4', type: 'c4code', elements: [], relations: [] });
+  const service = v('service', 'class');
+  const repository = v('repository', 'interface');
+  const note = v('note', 'note');
+  const boundary = v('component', 'c4component', { c4Boundary: true });
+  assert.equal(rules.relationError('dependency', service, repository), '');
+  assert.equal(rules.relationError('notelink', service, note), '');
+  assert.equal(rules.relationError('notelink', note, service), '');
+  assert.match(rules.relationError('dependency', service, boundary), /코드 요소/);
+  assert.match(rules.relationError('notelink', note, boundary), /코드 요소/);
+  assert.match(rules.relationError('notelink', service, repository), /메모 연결/);
+}
 console.log('relation rules tests: ok');

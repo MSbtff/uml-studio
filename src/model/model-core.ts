@@ -400,8 +400,9 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
         view => referencedModel(view, models),
       );
       if (scopeId) {
-        if (c4DiagramScopes.has(scopeId)) throw new Error(diagram.type === 'c4component'
-          ? uiText('A C4 Component diagram already exists for this container: {0}', '같은 컨테이너의 C4 Component 다이어그램이 중복되었습니다: {0}', diagram.id)
+        if (c4DiagramScopes.has(scopeId)) throw new Error(diagram.type === 'c4code'
+          ? uiText('A C4 Code diagram already exists for this component: {0}', '같은 컴포넌트의 C4 Code 다이어그램이 중복되었습니다: {0}', diagram.id)
+          : diagram.type === 'c4component' ? uiText('A C4 Component diagram already exists for this container: {0}', '같은 컨테이너의 C4 Component 다이어그램이 중복되었습니다: {0}', diagram.id)
           : uiText('A C4 Container diagram already exists for this system: {0}', '같은 시스템의 C4 Container 다이어그램이 중복되었습니다: {0}', diagram.id));
         c4DiagramScopes.add(scopeId);
       }
