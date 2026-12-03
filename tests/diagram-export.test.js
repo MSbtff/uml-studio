@@ -276,6 +276,24 @@ assert.throws(() => create({}), /contentBBox/);
 }
 
 {
+  const { deps, state, downloads, statuses } = harness();
+  const controller = create({ ...deps, exporters: { ...deps.exporters, exportMermaid } });
+  const diagram = state.diagrams[0];
+  diagram.name = 'Architecture';
+  diagram.relations = [];
+  for (const type of ['c4context', 'c4container']) {
+    diagram.type = type;
+    diagram.elements = [{ id: 'system', kind: 'c4system', name: 'System', c4Boundary: type === 'c4container' }];
+    assert.equal(controller.exportMermaidFile(), true);
+    assert.equal(downloads.at(-1).filename, 'architecture.mmd');
+    assert.equal(statuses.at(-1), 'Mermaid 전용 다이어그램 문법으로 내보냈습니다');
+    diagram.elements.push({ id: 'note', kind: 'note', text: 'Editor note' });
+    assert.equal(controller.exportMermaidFile(), true);
+    assert.equal(statuses.at(-1), 'Mermaid C4 문법으로 내보냈습니다. 메모와 메모 연결은 생략됐습니다.');
+  }
+}
+
+{
   const { controller, state, downloads, statuses, alerts, modals } = harness();
   state.diagrams.push({
     id: 'erd', type: 'erd', name: 'Account ERD',

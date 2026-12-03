@@ -295,3 +295,73 @@ test('C4 adds shared context views in one undoable batch and reopens them from J
   await page.getByRole('button', { name: 'Open Container Diagram' }).click();
   await expect(addContextViews).toBeVisible();
 });
+
+test('C4 Mermaid downloads preserve context and container semantics', async ({ studioPage: page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  await addDiagram(page, 'C4 System Context');
+  const props = page.locator('#props');
+  const description = props.getByLabel('Description', { exact: true });
+  const relationName = props.getByLabel('Name', { exact: true });
+  const protocol = props.getByLabel('Technology / Protocol', { exact: true });
+
+  const person = await createCanvasElement(page, 'Person', { x: 24, y: 162 });
+  await renameSelectedElement(page, '구매 담당자');
+  await description.fill('Approves invoices');
+  const system = await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'ERP "Billing"');
+  await description.fill('Invoice & approval platform\nRegional billing');
+  await createCanvasElement(page, 'Software System', { x: 604, y: 170 });
+  await renameSelectedElement(page, 'Identity Provider');
+  await description.fill('Manages identities');
+
+  await clickTool(page, 'Relationship');
+  await clickCanvasElement(page, person);
+  await clickCanvasElement(page, system);
+  await relationName.fill('Submits invoices');
+
+  const context = await downloadFromToolbar(page, 'exportmermaid');
+  expect(context.filename).toMatch(/\.mmd$/);
+  expect(context.text).toMatch(/^C4Context\n/);
+  expect(context.text).toMatch(/Person\(c4_\w+, "구매 담당자", "Approves invoices"\)/);
+  expect(context.text).toMatch(
+    /System\(c4_\w+, "ERP “Billing”", "Invoice & approval platform<br\/>Regional billing"\)/,
+  );
+  expect(context.text).toMatch(/System_Ext\(c4_\w+, "Identity Provider", "Manages identities"\)/);
+  expect(context.text).toMatch(/Rel\(c4_\w+, c4_\w+, "Submits invoices", ""\)/);
+  await testInfo.attach('c4-context.mmd', { body: context.text, contentType: 'text/plain' });
+
+  await clickCanvasElement(page, system);
+  await props.getByRole('button', { name: 'Open Container Diagram' }).click();
+  await props.getByRole('button', { name: 'Add Context Views' }).click();
+
+  const api = await createCanvasElement(page, 'Container', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Billing API');
+  await description.fill('Validates invoices');
+  await props.getByLabel('Technology', { exact: true }).fill('Spring Boot');
+  const database = await createCanvasElement(page, 'Container', { x: 510, y: 180 });
+  await renameSelectedElement(page, 'Billing DB');
+  await description.fill('Stores invoices');
+  await props.getByLabel('Container Type').selectOption('database');
+  await props.getByLabel('Technology', { exact: true }).fill('PostgreSQL');
+
+  await clickTool(page, 'Relationship');
+  await clickCanvasElement(page, api);
+  await clickCanvasElement(page, database);
+  await relationName.fill('Writes invoices');
+  await protocol.fill('JDBC & TLS');
+
+  const containers = await downloadFromToolbar(page, 'exportmermaid');
+  expect(containers.filename).toMatch(/\.mmd$/);
+  expect(containers.text).toMatch(/^C4Container\n/);
+  const sections = /^C4Container\n([\s\S]*?)  System_Boundary\(([\s\S]*?)\n  }\n([\s\S]*)$/.exec(containers.text);
+  expect(sections).not.toBeNull();
+  const [, external, boundary, relationships] = sections;
+  expect(external).toContain('Identity Provider');
+  expect(external).toContain('구매 담당자');
+  expect(boundary).toContain('"ERP “Billing”<br/>Invoice & approval platform<br/>Regional billing"');
+  expect(boundary).toMatch(/Container\(c4_\w+, "Billing API", "Spring Boot", "Validates invoices"\)/);
+  expect(boundary).toMatch(/ContainerDb\(c4_\w+, "Billing DB", "PostgreSQL", "Stores invoices"\)/);
+  expect(relationships).toMatch(/Rel\(c4_\w+, c4_\w+, "Writes invoices", "JDBC & TLS"\)/);
+  await testInfo.attach('c4-container.mmd', { body: containers.text, contentType: 'text/plain' });
+});

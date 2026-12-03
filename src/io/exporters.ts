@@ -1208,6 +1208,80 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     return lines.join('\n') + '\n';
   }
 
+  function c4MermaidText(value?: string) {
+    return (value ?? '')
+      .replace(/#(?=\w+;)/g, '#num;')
+      .replace(/</g, '#lt;')
+      .replace(/>/g, '#gt;')
+      .replace(/"([^"\r\n]*)"/g, '“$1”')
+      .replace(/"/g, '”')
+      .replace(/\r\n?|\n/g, '<br/>');
+  }
+
+  function exportC4Mermaid(diagram: EditorDiagram, models: DiagramModels) {
+    const isContainer = diagram.type === 'c4container';
+    const modelFor = (view: ExportView) => (view.modelId && models[view.modelId]) || view;
+    const views = diagram.elements
+      .map(view => ({ view, model: modelFor(view) }))
+      .filter(({ model }) => ['c4person', 'c4system'].includes(model.kind)
+        || (isContainer && model.kind === 'c4container'));
+    const ids = makeIdMap(views.map(({ view }) => view), 'c4');
+    const systems = views.filter(({ model }) => model.kind === 'c4system');
+    const focus = (systems.find(({ view }) => view.c4ContextFocus) ?? systems[0])?.view;
+    const boundary = isContainer ? systems.find(({ view }) => view.c4Boundary) : undefined;
+    const lines = [isContainer ? 'C4Container' : 'C4Context'];
+    const inside: string[] = [];
+    const endpoints = new Map<string, string>();
+
+    for (const { view, model } of views) {
+      if (view === boundary?.view) continue;
+      const id = ids.get(view.id)!;
+      const name = c4MermaidText(model.name?.trim() || model.kind);
+      const description = c4MermaidText(model.c4Description);
+      let statement: string;
+      if (model.kind === 'c4container') {
+        const type = model.c4ContainerType === 'database' ? 'ContainerDb' : 'Container';
+        statement = `${type}(${id}, "${name}", "${c4MermaidText(model.c4Technology)}", "${description}")`;
+      } else {
+        const type = model.kind === 'c4person' ? 'Person' : !isContainer && view === focus ? 'System' : 'System_Ext';
+        statement = `${type}(${id}, "${name}", "${description}")`;
+      }
+      endpoints.set(view.id, id);
+      if (boundary && view.parentId === boundary.view.id) inside.push(`    ${statement}`);
+      else lines.push(`  ${statement}`);
+    }
+
+    if (boundary) {
+      const label = [boundary.model.name?.trim() || 'System', boundary.model.c4Description]
+        .filter(Boolean).join('\n');
+      lines.push(`  System_Boundary(${ids.get(boundary.view.id)}, "${c4MermaidText(label)}") {`,
+        ...inside, '  }');
+    }
+
+    const relationships = new Map<string, { name: string; protocol: string }[]>();
+    for (const relation of diagram.relations) {
+      const model = modelFor(relation);
+      const from = endpoints.get(relation.from);
+      const to = endpoints.get(relation.to);
+      if (model.kind !== 'c4relationship' || !from || !to || from === to) continue;
+      const pair = `${from}, ${to}`;
+      const entry = { name: model.name?.trim() ?? '', protocol: model.c4Technology ?? '' };
+      const group = relationships.get(pair);
+      if (group) group.push(entry);
+      else relationships.set(pair, [entry]);
+    }
+    for (const [pair, group] of relationships) {
+      if (group.length === 1) {
+        const [{ name, protocol }] = group;
+        lines.push(`  Rel(${pair}, "${c4MermaidText(name)}", "${c4MermaidText(protocol)}")`);
+      } else {
+        const label = group.map(({ name, protocol }) => [name, protocol && `[${protocol}]`].filter(Boolean).join(' '));
+        lines.push(`  Rel(${pair}, "${c4MermaidText(label.filter(Boolean).join('\n'))}")`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
   function exportMermaid(diagram: EditorDiagram, models: DiagramModels, onOmittedMarkers?: (count: number) => void) {
     if (!diagram || !Array.isArray(diagram.elements) || !Array.isArray(diagram.relations)) {
       throw new Error(uiText('Invalid diagram data for export.', '내보낼 다이어그램 데이터가 올바르지 않습니다.'));
@@ -1220,6 +1294,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     if (diagram.type === 'ibd') return exportInternalBlockMermaid(diagram, models);
     if (diagram.type === 'parametric') return exportParametricMermaid(diagram, models);
     if (diagram.type === 'erd') return exportErdMermaid(diagram, models);
+    if (diagram.type === 'c4context' || diagram.type === 'c4container') return exportC4Mermaid(diagram, models);
     return exportFlowchartMermaid(diagram, models, onOmittedMarkers);
   }
 

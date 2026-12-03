@@ -182,6 +182,7 @@ function createDiagramExportModule() {
     function exportMermaidFile() {
       const diagram = dg();
       if (!diagram.elements.length) { alert(uiText('There are no elements to export.', '내보낼 요소가 없습니다.')); return false; }
+      const isC4 = diagram.type === 'c4context' || diagram.type === 'c4container';
       let omittedMarkers = 0;
       const source = exporters.exportMermaid(diagram, state.models, count => { omittedMarkers += count; });
       download(exportName(diagram) + '.mmd', new Blob([source], { type: 'text/plain;charset=utf-8' }));
@@ -191,9 +192,14 @@ function createDiagramExportModule() {
           'Mermaid 내보내기에서 통신 경로 끝점 기호 {0}개가 생략됐습니다. 파일 주석을 확인하세요.',
           omittedMarkers, omittedMarkers === 1 ? '' : 's',
         ));
+      } else if (isC4 && diagram.elements.some(view => (state.models[view.modelId]?.kind ?? view.kind) === 'note')) {
+        flashStatus(uiText(
+          'Exported using Mermaid C4 syntax. Notes and note links were omitted.',
+          'Mermaid C4 문법으로 내보냈습니다. 메모와 메모 연결은 생략됐습니다.',
+        ));
       } else {
         const nativeTypes = new Set(['class', 'sequence', 'state', 'requirement', 'bdd']);
-        flashStatus(nativeTypes.has(diagram.type)
+        flashStatus((isC4 || nativeTypes.has(diagram.type))
           ? uiText('Exported using Mermaid diagram syntax.', 'Mermaid 전용 다이어그램 문법으로 내보냈습니다')
           : uiText('Exported using Mermaid flowchart syntax.', 'Mermaid flowchart 문법으로 내보냈습니다'));
       }
