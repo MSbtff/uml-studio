@@ -1159,9 +1159,7 @@ function createElementRendererModule() {
         el('rect', { x, y, width: w, height: h, rx: 8, fill: '#f8fbff', stroke: '#567390',
           'stroke-width': 1.5, 'stroke-dasharray': '7 4' }, g);
         text(g, m.title, x + 16, y + 24, { size: 13, bold: true, color: '#163552' });
-        const boundaryLabel = e.kind === 'c4container' ? uiLabel('Container Boundary', '컨테이너 경계')
-          : uiLabel('Software System Boundary', '소프트웨어 시스템 경계');
-        text(g, boundaryLabel, x + 16, y + 42, { size: 12, color: '#46627c' });
+        text(g, c4Model.boundaryLabel(e.kind), x + 16, y + 42, { size: 12, color: '#46627c' });
         return;
       }
       const diagram = currentDiagram();

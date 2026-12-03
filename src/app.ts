@@ -701,11 +701,13 @@ const {
   switchDiagram,
   openC4Container,
   openC4Component,
+  openC4Code,
   c4ContextFor,
   c4ContainerFor,
+  c4ComponentFor,
   closeMenu: closeTabMenu,
 } = diagramTabs;
-register({ addDiagram, switchDiagram, openC4Container, openC4Component, c4ContextFor, c4ContainerFor, closeTabMenu });
+register({ addDiagram, switchDiagram, openC4Container, openC4Component, openC4Code, c4ContextFor, c4ContainerFor, c4ComponentFor, closeTabMenu });
 
 register({ erdColumnEditor: UMLErdColumnEditor, relationEndEditor: UMLRelationEndEditor });
 const quickEdit = UMLQuickEdit.create(provide(UMLQuickEdit));

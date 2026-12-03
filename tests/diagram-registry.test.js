@@ -12,7 +12,7 @@ const {
 
 assert.deepEqual(Object.keys(DIAGRAM_TOOLS).sort(), Object.keys(DIAGRAM_META).sort(),
   '모든 다이어그램은 메타데이터와 도구 구성을 함께 가져야 합니다');
-assert.equal(Object.keys(DIAGRAM_META).length, 25);
+assert.equal(Object.keys(DIAGRAM_META).length, 26);
 
 Object.entries(DIAGRAM_META).forEach(([type, meta]) => {
   assert.ok(meta.label, `${type} 다이어그램 라벨이 필요합니다`);
@@ -37,6 +37,9 @@ assert.equal(diagramAllowsElementKind('informationflow', 'component'), true,
 assert.equal(diagramAllowsElementKind('c4component', 'c4component'), true);
 assert.equal(diagramAllowsElementKind('c4component', 'c4container'), true);
 assert.equal(diagramAllowsElementKind('c4container', 'c4component'), false);
+assert.equal(DIAGRAM_META.c4code.fromContext, true);
+assert.deepEqual(DIAGRAM_TOOLS.c4code.elements, ['class', 'interface', 'enumeration', 'note']);
+assert.deepEqual(DIAGRAM_TOOLS.c4code.relations, DIAGRAM_TOOLS.class.relations);
 assert.equal(diagramAllowsElementKind('unknown', 'class'), false);
 assert.equal(diagramAllowsRelationKind('erd', 'erd-1n'), true);
 assert.equal(diagramAllowsRelationKind('erd', 'generalization'), false);

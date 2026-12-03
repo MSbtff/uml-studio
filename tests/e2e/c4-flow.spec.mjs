@@ -500,3 +500,113 @@ test('C4 L3 shares its L2 container and preserves edited components through save
   const restored = await downloadFromToolbar(page, 'exportmermaid');
   expect(restored.text).toBe(mermaid.text);
 });
+
+test('C4 L4 reuses component and UML models through navigation, JSON restore, and Mermaid export', async ({
+  studioPage: page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const tab = page.locator('#tabs .tab.active .tab-name');
+  const openContainer = props.getByRole('button', { name: 'Open Container Diagram', exact: true });
+  const openComponent = props.getByRole('button', { name: 'Open Component Diagram', exact: true });
+  const openCode = props.getByRole('button', { name: 'Open Code Diagram', exact: true });
+  const name = props.getByLabel('Name', { exact: true });
+  const operations = props.getByLabel('Operations', { exact: true });
+  const classifier = (label) => canvas.locator('g[data-element-family="classifier"]').filter({ hasText: label });
+
+  await createCanvasElement(page, 'Class', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'InvoiceService');
+  await props.getByLabel('Attributes', { exact: true }).fill('- currency: string');
+  await operations.fill('+ calculate(): Money');
+  await createCanvasElement(page, 'Interface', { x: 520, y: 180 });
+  await renameSelectedElement(page, 'InvoiceRepository');
+  await operations.fill('+ store(invoice: Invoice): void');
+
+  await addDiagram(page, 'C4 System Context');
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'ERP');
+  await openContainer.click();
+  await createCanvasElement(page, 'Container', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Billing API');
+  await openComponent.click();
+  await createCanvasElement(page, 'Component', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Billing Engine');
+  await props.getByLabel('Technology', { exact: true }).fill('TypeScript');
+  await openCode.click();
+  await expect(tab).toHaveText('Billing Engine · Code');
+  await expect(canvas).toContainText('Component Boundary');
+  await expect(props.getByLabel('Technology', { exact: true })).toHaveValue('TypeScript');
+
+  const empty = await downloadFromToolbar(page, 'exportmermaid');
+  expect(empty.text).toBe('---\ntitle: "Billing Engine"\n---\nclassDiagram\n  direction LR\n');
+  await testInfo.attach('c4-empty-code.mmd', { body: empty.text, contentType: 'text/plain' });
+  await renameSelectedElement(page, 'Billing Core');
+  await expect(tab).toHaveText('Billing Core · Code');
+
+  for (const className of ['InvoiceService', 'InvoiceRepository']) {
+    await page.getByRole('button', { name: 'Models', exact: true }).click();
+    await page.getByRole('button', { name: `Add View ${className}`, exact: true }).click();
+    await expect(classifier(className)).toBeVisible();
+  }
+  await clickCanvasElement(page, classifier('InvoiceService'));
+  await expect(operations).toHaveValue('+ calculate(): Money');
+  await operations.fill('+ total(): Money');
+  await expect(canvas).toContainText('total()');
+  await clickTool(page, 'Dependency');
+  await clickCanvasElement(page, classifier('InvoiceService'));
+  await clickCanvasElement(page, classifier('InvoiceRepository'));
+  await name.fill('stores');
+  await expect(canvas.locator('g[data-rel]')).toContainText('stores');
+
+  await createCanvasElement(page, 'Note', { x: 260, y: 325 });
+  await props.getByLabel('Text', { exact: true }).fill('Billing invariant');
+  await expect(canvas).toContainText('Billing invariant');
+
+  const mermaid = await downloadFromToolbar(page, 'exportmermaid');
+  expect(mermaid.text).toMatch(/^classDiagram\n/);
+  expect(mermaid.text).toContain('namespace c4_scope["Billing Core"] {');
+  expect(mermaid.text).toContain('-string currency');
+  expect(mermaid.text).toContain('+total() Money');
+  expect(mermaid.text).toMatch(/c_\w+ \.\.> c_\w+ : stores/);
+  expect(mermaid.text).toContain('note "Billing invariant"');
+  await testInfo.attach('c4-code.mmd', { body: mermaid.text, contentType: 'text/plain' });
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const saved = JSON.parse(backup.text);
+  const classDiagram = saved.diagrams.find((diagram) => diagram.type === 'class');
+  const l3 = saved.diagrams.find((diagram) => diagram.type === 'c4component');
+  const l4 = saved.diagrams.find((diagram) => diagram.type === 'c4code');
+  const scope = l4.elements.find((element) => element.c4Boundary);
+  expect(scope.modelId).toBe(
+    l3.elements.find((element) => saved.models[element.modelId].kind === 'c4component').modelId,
+  );
+  const placed = l4.elements.filter((element) => element.parentId === scope.id);
+  expect(placed.map((element) => element.modelId).sort()).toEqual(
+    classDiagram.elements.map((element) => element.modelId).sort(),
+  );
+  expect(placed.some((element) => saved.models[element.modelId].c4OwnerModelId)).toBe(false);
+  expect(placed[0].x + placed[0].w <= placed[1].x || placed[0].y + placed[0].h <= placed[1].y).toBe(true);
+  await waitForStoredProject(page, (data) =>
+    data.diagrams.some((diagram) => diagram.id === l4.id && diagram.relations.length),
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab).toHaveText('Billing Core · Code');
+  await expect(canvas).toContainText('total()');
+
+  await reopenBackup(page, backup, 'Billing Core · Code');
+  await page.getByRole('tab', { name: 'Class Diagram', exact: true }).click();
+  await clickCanvasElement(page, classifier('InvoiceService'));
+  await expect(operations).toHaveValue('+ total(): Money');
+  await page.getByRole('tab', { name: 'Billing Core · Code', exact: true }).click();
+  await canvas.click({ position: { x: 230, y: 95 } });
+  await openComponent.click();
+  await expect(tab).toHaveText('Billing API · Components');
+  await expect(name).toHaveValue('Billing Core');
+  await page.locator('#toolbar [data-cmd="deletemodel"]').click();
+  await expect(page.locator('#status-left')).toContainText('Close the linked C4 diagram');
+  await openCode.click();
+  await expect(page.getByRole('tab', { name: 'Billing Core · Code', exact: true })).toHaveCount(1);
+  expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
+});

@@ -284,10 +284,32 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
   }
 
   function exportClassMermaid(diagram: EditorDiagram, models: DiagramModels) {
-    const elements = diagram.elements.filter(element =>
-      ['class', 'interface', 'enumeration', 'package', 'component', 'artifact', 'node'].includes(element.kind));
+    const isCode = diagram.type === 'c4code';
+    const resolve = <View extends ExportView>(view: View): View => {
+      const model = view.modelId && models[view.modelId];
+      return model ? { ...view, ...model, id: view.id } : view;
+    };
+    const views = isCode ? diagram.elements.map(resolve) : diagram.elements;
+    const relations = isCode ? diagram.relations.map(resolve) : diagram.relations;
+    const boundary = isCode ? views.find(view => view.c4Boundary) : undefined;
+    const elements = views.filter(element => isCode
+      ? !!boundary && element.parentId === boundary.id && ['class', 'interface', 'enumeration'].includes(element.kind)
+      : ['class', 'interface', 'enumeration', 'package', 'component', 'artifact', 'node'].includes(element.kind));
     const ids = makeIdMap(elements, 'c');
-    const lines = [`%% ${String(diagram.name || 'Class Diagram').replace(/\r?\n/g, ' ')}`, 'classDiagram', '  direction LR'];
+    const lines = ['classDiagram', '  direction LR'];
+    const namespace = !!boundary && elements.length > 0;
+    const heading = String(diagram.name || 'Class Diagram').replace(/\r?\n/g, ' ');
+    if (boundary) {
+      const label = (boundary.name?.trim() || uiText('Component', '컴포넌트')).replace(/\r\n?|\n/g, ' ');
+      if (namespace) {
+        lines.push(`  namespace c4_scope["${mermaidText(label).replace(/</g, '&lt;').replace(/>/g, '&gt;')}"] {`);
+      } else {
+        lines.unshift('---', `title: ${JSON.stringify(label)}`, '---');
+      }
+    } else {
+      lines.unshift(`%% ${heading}`);
+    }
+    const indent = namespace ? '    ' : '  ';
     elements.forEach(element => {
       const id = ids.get(element.id);
       const name = mermaidText(displayName(element, models));
@@ -297,12 +319,13 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const members = [...attributes, ...literals, ...operations]
         .map(normalizeClassMember)
         .filter(Boolean);
-      lines.push(`  class ${id}["${name}"]${members.length || element.kind !== 'class' ? ' {' : ''}`);
-      if (element.kind !== 'class') lines.push(`    <<${element.kind}>>`);
-      members.forEach(member => lines.push(`    ${member}`));
-      if (members.length || element.kind !== 'class') lines.push('  }');
+      lines.push(`${indent}class ${id}["${name}"]${members.length || element.kind !== 'class' ? ' {' : ''}`);
+      if (element.kind !== 'class') lines.push(`${indent}  <<${element.kind}>>`);
+      members.forEach(member => lines.push(`${indent}  ${member}`));
+      if (members.length || element.kind !== 'class') lines.push(`${indent}}`);
     });
-    diagram.relations.forEach(relation => {
+    if (namespace) lines.push('  }');
+    relations.forEach(relation => {
       const from = ids.get(relation.from), to = ids.get(relation.to);
       if (!from || !to || relation.kind === 'notelink') return;
       const sourceMultiplicity = relation.sourceLabel ? ` "${mermaidLineText(relation.sourceLabel)}"` : '';
@@ -310,8 +333,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const label = relationLabelWithEnds(relation, models);
       lines.push(`  ${from}${sourceMultiplicity} ${classRelationArrow(relation)} ${targetMultiplicity}${to}${label ? ` : ${mermaidLineText(label)}` : ''}`);
     });
-    diagram.elements.filter(element => element.kind === 'note').forEach(note => {
-      const link = diagram.relations.find(relation =>
+    views.filter(element => element.kind === 'note').forEach(note => {
+      const link = relations.find(relation =>
         relation.kind === 'notelink' && (relation.from === note.id || relation.to === note.id));
       const targetId = link && ids.get(link.from === note.id ? link.to : link.from);
       const noteText = mermaidText(note.text || note.name || 'Note');
@@ -1293,7 +1316,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     if (!diagram || !Array.isArray(diagram.elements) || !Array.isArray(diagram.relations)) {
       throw new Error(uiText('Invalid diagram data for export.', '내보낼 다이어그램 데이터가 올바르지 않습니다.'));
     }
-    if (diagram.type === 'class') return exportClassMermaid(diagram, models);
+    if (diagram.type === 'class' || diagram.type === 'c4code') return exportClassMermaid(diagram, models);
     if (diagram.type === 'sequence') return exportSequenceMermaid(diagram, models);
     if (diagram.type === 'state') return exportStateMermaid(diagram, models);
     if (diagram.type === 'requirement') return exportRequirementMermaid(diagram, models);
