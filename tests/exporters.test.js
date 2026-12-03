@@ -111,6 +111,39 @@ const relation = (id, kind, from, to, extra) => ({
 
 {
   const diagram = {
+    type: 'c4component',
+    elements: [
+      element('api', 'c4container', 'Billing API', { c4Boundary: true, c4Technology: 'Node.js', c4Description: 'Manages billing' }),
+      element('controller', 'c4component', 'Invoice Controller', {
+        parentId: 'api', c4Technology: 'Express', c4Description: 'Validates invoices',
+      }),
+      element('database', 'c4container', 'Invoices DB', {
+        c4Technology: 'PostgreSQL', c4Description: 'Persists invoices', c4ContainerType: 'database',
+      }),
+      element('system', 'c4system', 'Identity Provider'),
+    ],
+    relations: [
+      relation('write', 'c4relationship', 'controller', 'database', { name: 'Writes invoices', c4Technology: 'SQL/TLS' }),
+      relation('invalid', 'c4relationship', 'controller', 'api'),
+    ],
+  };
+  assert.equal(exportMermaid(diagram, {}), [
+    'C4Component',
+    '  ContainerDb(c4_database, "Invoices DB", "PostgreSQL", "Persists invoices")',
+    '  System_Ext(c4_system, "Identity Provider", "")',
+    '  Container_Boundary(c4_api, "Billing API<br/>Node.js<br/>Manages billing") {',
+    '    Component(c4_controller, "Invoice Controller", "Express", "Validates invoices")',
+    '  }',
+    '  Rel(c4_controller, c4_database, "Writes invoices", "SQL/TLS")',
+    '  UpdateRelStyle(c4_controller, c4_database, $offsetY="-32")',
+    '',
+  ].join('\n'));
+  diagram.elements = [diagram.elements[0]];
+  assert.match(exportMermaid(diagram, {}), /Container_Boundary.*{\n    UpdateLayoutConfig/);
+}
+
+{
+  const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [
       element('shape', 'class', 'Shape', { attributes: ['+ color: Color'], operations: ['+ draw(): void'] }),

@@ -24,6 +24,8 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   openRelationEndQuickEdit: ReturnType<QuickEditApi['create']>['openRelationEndQuickEdit'];
   switchDiagram(id: string, selection?: string[]): void;
   openC4Container(system: DiagramElement): void;
+  openC4Component(container: DiagramElement): void;
+  c4ContainerFor(container: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
   c4ContextFor(system: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
   addC4ContextViews(context: EditorDiagram): void;
   parseIconScript: IconScriptApi['parseIconScript'];
@@ -118,7 +120,9 @@ function createPropertyPanelModule() {
   "openRelationEndQuickEdit",
   "switchDiagram",
   "openC4Container",
+  "openC4Component",
   "c4ContextFor",
+  "c4ContainerFor",
   "addC4ContextViews",
   "parseIconScript",
   "descendantViews",
@@ -202,7 +206,9 @@ function createPropertyPanelModule() {
       openRelationEndQuickEdit,
       switchDiagram,
       openC4Container,
+      openC4Component,
       c4ContextFor,
+      c4ContainerFor,
       addC4ContextViews,
       parseIconScript,
       descendantViews,
@@ -633,7 +639,15 @@ function createPropertyPanelModule() {
           snapshot(); element.c4ContainerType = type.value === 'database' ? 'database' : 'application'; render();
         });
         box.appendChild(propRow(uiLabel('Container Type', '컨테이너 종류'), type));
-        box.appendChild(propRow(uiLabel('Technology', '기술'), textInput(element.c4Technology, value => { element.c4Technology = value; })));
+        if (diagram.type === 'c4container') {
+          c4Action(box, uiLabel('Open Component Diagram', '컴포넌트 다이어그램 열기'), () => openC4Component(element));
+        } else if (element.c4Boundary) {
+          const parent = c4ContainerFor(element);
+          if (parent) c4Action(box, uiLabel('Open Container Diagram', '컨테이너 다이어그램 열기'), () => {
+            switchDiagram(parent.diagram.id, [parent.view.id]);
+            document.getElementById('canvas-wrap')?.focus();
+          });
+        }
       } else if (element.kind === 'c4system' && diagram.type === 'c4context') {
         c4Action(box, uiLabel('Open Container Diagram', '컨테이너 다이어그램 열기'), () => openC4Container(element));
         if (c4Model.contextSystem(diagram) !== element) {
@@ -655,13 +669,17 @@ function createPropertyPanelModule() {
           c4Action(box, uiLabel('Add Context Views', '컨텍스트 뷰 추가'), () => addC4ContextViews(context.diagram));
         }
       }
+      if (element.kind === 'c4container' || element.kind === 'c4component') {
+        box.appendChild(propRow(uiLabel('Technology', '기술'), textInput(element.c4Technology, value => { element.c4Technology = value; })));
+      }
     }
 
     function renderElementProperties(box: HTMLElement, e: DiagramElement) {
         const kind = document.createElement('span');
         kind.className = 'prop-kind';
         kind.textContent = e.c4Boundary
-          ? uiLabel('Software System Boundary', '소프트웨어 시스템 경계')
+          ? (e.kind === 'c4container' ? uiLabel('Container Boundary', '컨테이너 경계')
+            : uiLabel('Software System Boundary', '소프트웨어 시스템 경계'))
           : diagramKindLabel(e.kind === 'lifeline' && e.isActor ? 'actor' : e.kind);
         box.appendChild(kind);
         const usage = document.createElement('div');
@@ -673,7 +691,7 @@ function createPropertyPanelModule() {
         if (!NO_NAME_RENDER.has(e.kind) || e.kind === 'initial' || e.kind === 'final' || e.kind === 'forkbar') {
           box.appendChild(propRow(uiLabel('Name', '이름'), textInput(e.name, v => e.name = v)));
         }
-        if (e.kind === 'c4person' || e.kind === 'c4system' || e.kind === 'c4container') {
+        if (e.kind === 'c4person' || e.kind === 'c4system' || e.kind === 'c4container' || e.kind === 'c4component') {
           renderC4Properties(box, e);
           return;
         }
@@ -1529,7 +1547,7 @@ function createPropertyPanelModule() {
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
-        if (r.kind === 'c4relationship' && dg().type === 'c4container') {
+        if (r.kind === 'c4relationship' && c4Model.diagramScope(dg().type)) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => { r.c4Technology = value; })));
         }

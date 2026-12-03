@@ -23,7 +23,7 @@ function createElementFactoryModule() {
     'counters',
   ] as const);
   const NAME_PREFIXES: Readonly<Partial<Record<string, string>>> = Object.freeze({
-    c4person: 'Person', c4system: 'System', c4container: 'Container',
+    c4person: 'Person', c4system: 'System', c4container: 'Container', c4component: 'Component',
     class: 'Class', interface: 'Interface', enumeration: 'Enumeration',
     package: 'Package', model: 'Model', subsystem: 'Subsystem',
     metaclass: 'MetaClass', stereotype: 'Stereotype',

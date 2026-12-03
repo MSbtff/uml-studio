@@ -55,6 +55,7 @@ function createSelectionEditingModule() {
   const INDEPENDENT_COPY_KINDS: Readonly<Partial<Record<string, string>>> = Object.freeze({
     entity: uiText('table', '테이블'),
     c4container: uiText('C4 Container', 'C4 컨테이너'),
+    c4component: uiText('C4 Component', 'C4 컴포넌트'),
     lifeline: uiText('lifeline', '라이프라인'),
     fragment: uiText('combined fragment', '결합 프래그먼트'),
     object: uiText('instance', '인스턴스'),
@@ -212,7 +213,8 @@ function createSelectionEditingModule() {
       });
       const models: DiagramModels = {};
       modelIds.forEach(id => { if (state.models[id]) models[id] = state.models[id]; });
-      const cloneModels = options.cloneModels ?? els.some(view => view.kind in INDEPENDENT_COPY_KINDS);
+      const cloneModels = options.cloneModels ?? els.some(view => view.kind in INDEPENDENT_COPY_KINDS
+        && (dg().type !== 'c4component' || view.kind !== 'c4container'));
       clipboard = {
         data: JSON.stringify({
           elements: els.map(e => { const c = { ...e }; delete c._m; return c; }),
@@ -245,13 +247,16 @@ function createSelectionEditingModule() {
       const sourceModels = src.models || {};
       const kindOf = (view: ImportedElement) => (view.modelId && sourceModels[view.modelId]?.kind) || view.kind;
       const d = dg();
-      const boundary = c4Model.systemBoundary(d);
+      const boundary = c4Model.scopeBoundary(d);
+      const ownedKind = c4Model.diagramScope(d.type)?.ownedKind;
       const sameProject = currentClipboard.sourceRepository === state.models;
       const usable = src.elements.filter(view => {
         const kind = kindOf(view);
-        return !view.c4Boundary && diagramAllowsElementKind(d.type, kind)
-          && (kind !== 'c4container' || !!boundary)
-          && !(boundary && sameProject && view.modelId === boundary.modelId);
+        if (view.c4Boundary || !diagramAllowsElementKind(d.type, kind)) return false;
+        if (kind === ownedKind) return !!boundary;
+        if (kind !== 'c4container') return true;
+        const model = view.modelId && state.models[view.modelId];
+        return sameProject && !!model && c4Model.canPlaceScopedModel(d, model);
       });
       if (!usable.length) {
         flashStatus(uiText('The copied elements cannot be pasted into this diagram.', '복사한 요소를 이 다이어그램에 붙여넣을 수 없습니다'));
@@ -265,14 +270,15 @@ function createSelectionEditingModule() {
       const targetModelId = (sourceId: string | undefined, viaReference = false): string => {
         const oldId = sourceId || String(sourceId);
         const source: Omit<DiagramModel, 'id'> = sourceModels[oldId] || { kind: 'note', name: 'Imported Element' };
-        const changesC4Owner = source.kind === 'c4container' && source.c4OwnerModelId !== boundary?.modelId;
-        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system';
+        const changesC4Owner = source.kind === ownedKind && source.c4OwnerModelId !== boundary?.modelId;
+        const sharedC4Container = d.type === 'c4component' && source.kind === 'c4container';
+        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system' || sharedC4Container;
         if (sameProject && state.models[oldId] && reuseModel && !changesC4Owner) return oldId;
         if (!modelIdMap[oldId]) {
           const nextId = modelUid();
           modelIdMap[oldId] = nextId;
           state.models[nextId] = { ...source, id: nextId };
-          if (source.kind === 'c4container') state.models[nextId].c4OwnerModelId = boundary?.modelId;
+          if (source.kind === ownedKind) state.models[nextId].c4OwnerModelId = boundary?.modelId;
           CLONED_MODEL_LIST_FIELDS.forEach(k => {
             const list = state.models[nextId][k];
             if (list) state.models[nextId][k] = [...list];
@@ -310,9 +316,15 @@ function createSelectionEditingModule() {
       usable.forEach((source, index) => {
         const pasted = newEls[index];
         delete pasted.c4ContextFocus;
-        if (pasted.kind === 'c4container') pasted.parentId = boundary?.id;
+        if (pasted.kind === ownedKind) pasted.parentId = boundary?.id;
         else if (source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
         else delete pasted.parentId;
+        if (d.type === 'c4component' && boundary
+          && ['c4person', 'c4system', 'c4container'].includes(pasted.kind)
+          && pasted.x < boundary.x + boundary.w && pasted.x + pasted.w > boundary.x
+          && pasted.y < boundary.y + boundary.h && pasted.y + pasted.h > boundary.y) {
+          pasted.y = snap(boundary.y + boundary.h + PASTE_OFFSET);
+        }
       });
       const relationIdMap: Record<string, string> = Object.create(null);
       const sourceRelations = (src.relations || []).filter(r => idMap[r.from] && idMap[r.to]);
@@ -351,6 +363,7 @@ function createSelectionEditingModule() {
       if (currentClipboard.cloneModels) {
         const copied = new Map<string, number>();
         newEls.forEach(view => {
+          if (d.type === 'c4component' && view.kind === 'c4container') return;
           const label = INDEPENDENT_COPY_KINDS[view.kind];
           if (label) copied.set(label, (copied.get(label) || 0) + 1);
         });
@@ -370,14 +383,14 @@ function createSelectionEditingModule() {
     }
 
     function deleteSelection(selectedIds = state.selection) {
-      const boundary = c4Model.systemBoundary(dg());
+      const boundary = c4Model.scopeBoundary(dg());
       const deletable = selectedIds.filter(id => id !== boundary?.id);
       const ids = new Set(deletable);
       deletable.map(byId).filter(present).forEach(root => descendantViews(root.id).forEach(child => ids.add(child.id)));
       if (!ids.size && boundary && selectedIds.includes(boundary.id)) {
         flashStatus(uiText(
-          'Close the C4 Container diagram to remove its system boundary.',
-          '시스템 경계를 삭제하려면 C4 컨테이너 다이어그램을 닫으세요',
+          'Close the C4 diagram to remove its scope boundary.',
+          '범위 경계를 삭제하려면 C4 다이어그램을 닫으세요',
         ));
       }
       if (!ids.size) return;
@@ -396,21 +409,22 @@ function createSelectionEditingModule() {
         .filter(v => state.selection.includes(v.id));
       const modelIds = new Set(selectedViews.map(v => v.modelId).filter(present));
       if (!modelIds.size) return;
+      const models = Object.values(state.models);
+      for (const kind of ['c4container', 'c4component']) {
+        for (const model of models) {
+          if (model.kind === kind && model.c4OwnerModelId && modelIds.has(model.c4OwnerModelId)) modelIds.add(model.id);
+        }
+      }
       if (state.diagrams.some(diagram => {
-        const systemId = c4Model.systemBoundary(diagram)?.modelId;
-        return systemId && modelIds.has(systemId);
+        const ownerId = c4Model.scopeBoundary(diagram)?.modelId;
+        return ownerId && modelIds.has(ownerId);
       })) {
         flashStatus(uiText(
-          'Close the linked C4 Container diagram before deleting its system model.',
-          '시스템 모델을 삭제하려면 연결된 C4 컨테이너 다이어그램을 먼저 닫으세요',
+          'Close the linked C4 diagram before deleting its scope model.',
+          '범위 모델을 삭제하려면 연결된 C4 다이어그램을 먼저 닫으세요',
         ));
         return;
       }
-      Object.values(state.models).forEach(model => {
-        if (model.kind === 'c4container' && model.c4OwnerModelId && modelIds.has(model.c4OwnerModelId)) {
-          modelIds.add(model.id);
-        }
-      });
       snapshot();
       const relationModelIds = new Set<string>();
       state.diagrams.forEach(d => {

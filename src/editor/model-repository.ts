@@ -169,10 +169,7 @@ function createModelRepositoryModule() {
     }
 
     function canPlaceModel(model: DiagramModel) {
-      if (!canPlaceKind(model.kind)) return false;
-      if (model.kind !== 'c4container') return true;
-      const boundary = c4Model.systemBoundary(dg());
-      return !!boundary && model.c4OwnerModelId === boundary.modelId;
+      return canPlaceKind(model.kind) && c4Model.canPlaceScopedModel(dg(), model);
     }
 
     function viewportCentre() {
@@ -186,6 +183,15 @@ function createModelRepositoryModule() {
       const model = state.models[modelId];
       if (!model) return null;
       if (model.kind === 'execution' || !canPlaceModel(model)) return null;
+      const diagram = dg();
+      const boundary = c4Model.scopeBoundary(diagram);
+      const outside = diagram.type === 'c4component' && boundary
+        && (model.kind === 'c4container' || model.kind === 'c4person' || model.kind === 'c4system');
+      if (outside && !bounds) {
+        const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
+        bounds = findContextViewBounds(minW, minH, boundary, diagram.elements);
+        if (!bounds) return null;
+      }
       const centre = bounds ?? viewportCentre();
       const y = dg().type === 'sequence' && model.kind === 'lifeline'
         ? sequenceLifelineTop(dg())
@@ -196,9 +202,7 @@ function createModelRepositoryModule() {
         y: Math.max(DEFAULT_VIEW_SIZE.margin, y),
         w: bounds?.w ?? 0, h: bounds?.h ?? 0, fill: FILL_DEFAULT,
       };
-      if (model.kind === 'c4container') {
-        const boundary = c4Model.systemBoundary(dg());
-        if (!boundary) return null;
+      if (model.kind === c4Model.diagramScope(diagram.type)?.ownedKind && boundary) {
         view.parentId = boundary.id;
         view.x = Math.min(view.x, boundary.x + boundary.w - 216);
         view.y = Math.min(view.y, boundary.y + boundary.h - 96);
@@ -232,8 +236,8 @@ function createModelRepositoryModule() {
 
     function addC4ContextViews(context: EditorDiagram) {
       const diagram = dg();
-      const boundary = c4Model.systemBoundary(diagram);
-      if (!boundary?.modelId || context.type !== 'c4context'
+      const boundary = c4Model.scopeBoundary(diagram);
+      if (diagram.type !== 'c4container' || !boundary?.modelId || context.type !== 'c4context'
         || !context.elements.some(view => view.modelId === boundary.modelId)) return;
 
       const placed = new Set(diagram.elements.map(view => view.modelId));
@@ -308,9 +312,12 @@ function createModelRepositoryModule() {
     }
 
     function addView(modelId: string, modal: RepositoryModal) {
-      snapshot();
       const view = createViewForModel(modelId);
-      if (!view) return;
+      if (!view) {
+        flashStatus(uiText('This model view could not be placed in the diagram.', '이 다이어그램에 모델 뷰를 배치할 수 없습니다.'));
+        return;
+      }
+      snapshot();
       dg().elements.push(view);
       if (view.kind === 'compositestate') {
         const region = adoptView(createElement('region', view.x, view.y));

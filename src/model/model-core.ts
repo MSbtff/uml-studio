@@ -252,16 +252,19 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
 
     const models = rawModels as Models;
     Object.values(models).forEach(model => {
-      if (model.kind !== 'c4container') return;
+      if (model.kind !== 'c4container' && model.kind !== 'c4component') return;
+      const isContainer = model.kind === 'c4container';
       const ownerId = model.c4OwnerModelId;
-      if (typeof ownerId !== 'string' || models[ownerId]?.kind !== 'c4system'
-        || !matchesOneOf(model.c4ContainerType, ['application', 'database'])) {
-        throw new Error(uiText('Invalid C4 container model: {0}', 'C4 Container 모델이 올바르지 않습니다: {0}', model.id));
+      if (typeof ownerId !== 'string' || models[ownerId]?.kind !== (isContainer ? 'c4system' : 'c4container')
+        || (isContainer && !matchesOneOf(model.c4ContainerType, ['application', 'database']))) {
+        throw new Error(isContainer
+          ? uiText('Invalid C4 container model: {0}', 'C4 Container 모델이 올바르지 않습니다: {0}', model.id)
+          : uiText('Invalid C4 component model: {0}', 'C4 Component 모델이 올바르지 않습니다: {0}', model.id));
       }
     });
     let viewCount = 0;
     const diagramIds = new Set<string>();
-    const c4ContainerSystems = new Set<string>();
+    const c4DiagramScopes = new Set<string>();
     const diagramById = new Map<string, ValidatedDiagram>();
     diagrams.forEach((diagram, index) => {
       if (!isObject(diagram)) throw new Error(uiText('Invalid data for diagram {0}.', '다이어그램 {0} 데이터가 올바르지 않습니다.', index + 1));
@@ -392,17 +395,15 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
           }
         });
       }
-      const systemId = c4Model.validateDiagram(
+      const scopeId = c4Model.validateDiagram(
         { id: diagram.id, type: diagram.type, elements, relations },
         view => referencedModel(view, models),
       );
-      if (systemId) {
-        if (c4ContainerSystems.has(systemId)) throw new Error(uiText(
-          'A C4 Container diagram already exists for this system: {0}',
-          '같은 시스템의 C4 Container 다이어그램이 중복되었습니다: {0}',
-          diagram.id,
-        ));
-        c4ContainerSystems.add(systemId);
+      if (scopeId) {
+        if (c4DiagramScopes.has(scopeId)) throw new Error(diagram.type === 'c4component'
+          ? uiText('A C4 Component diagram already exists for this container: {0}', '같은 컨테이너의 C4 Component 다이어그램이 중복되었습니다: {0}', diagram.id)
+          : uiText('A C4 Container diagram already exists for this system: {0}', '같은 시스템의 C4 Container 다이어그램이 중복되었습니다: {0}', diagram.id));
+        c4DiagramScopes.add(scopeId);
       }
       diagramById.set(diagram.id, { type: diagram.type, elements });
     });

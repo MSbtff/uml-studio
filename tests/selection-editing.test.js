@@ -469,6 +469,73 @@ assert.throws(() => create({}), /adoptView/);
   assert.ok(h.log.status.some(m => /일부 요소는 이 다이어그램 타입에 맞지 않아 제외되었습니다/.test(m)));
 }
 {
+  const { diagramAllowsElementKind } = require('../dist/browser/model/diagram-registry.js');
+  const models = {
+    controller: { id: 'controller', kind: 'c4component', c4OwnerModelId: 'api', name: 'Controller' },
+    api: { id: 'api', kind: 'c4container', c4OwnerModelId: 'erp', name: 'API' },
+    worker: { id: 'worker', kind: 'c4container', c4OwnerModelId: 'erp', name: 'Worker' },
+    db: { id: 'db', kind: 'c4container', c4OwnerModelId: 'erp', name: 'DB' },
+    foreign: { id: 'foreign', kind: 'c4container', c4OwnerModelId: 'other', name: 'Foreign' },
+    erp: { id: 'erp', kind: 'c4system', name: 'ERP' },
+  };
+  const scope = (id, modelId) => view(id, 'c4container', {
+    modelId, c4Boundary: true, c4OwnerModelId: 'erp', x: 0, y: 0, w: 400, h: 320,
+  });
+  const context = {
+    id: 'l1', type: 'c4context',
+    elements: [view('system', 'c4system', { modelId: 'erp' })], relations: [],
+  };
+  const l2 = {
+    id: 'l2', type: 'c4container',
+    elements: [
+      view('db-view', 'c4container', { modelId: 'db', x: 80, y: 80 }),
+      view('foreign-view', 'c4container', { modelId: 'foreign', x: 80, y: 80 }),
+    ],
+    relations: [],
+  };
+  const l3 = {
+    id: 'l3', type: 'c4component',
+    elements: [
+      scope('api-scope', 'api'),
+      view('controller-view', 'c4component', { modelId: 'controller', parentId: 'api-scope' }),
+    ],
+    relations: [],
+  };
+  const worker = { id: 'worker-l3', type: 'c4component', elements: [scope('worker-scope', 'worker')], relations: [] };
+  const h = harness({ diagram: l3, extraDiagrams: [l2, worker, context], models, deps: { diagramAllowsElementKind } });
+  h.state.selection = ['controller-view'];
+  h.editing.copySelection();
+  h.state.activeId = worker.id;
+  h.editing.pasteClipboard();
+  const copied = worker.elements.at(-1);
+  assert.notEqual(copied.modelId, 'controller');
+  assert.equal(copied.parentId, 'worker-scope');
+  assert.equal(models[copied.modelId].c4OwnerModelId, 'worker');
+
+  h.state.activeId = l2.id;
+  h.state.selection = ['db-view', 'foreign-view'];
+  h.editing.copySelection();
+  h.state.activeId = l3.id;
+  h.editing.pasteClipboard();
+  assert.equal(l3.elements.length, 3);
+  assert.equal(l3.elements.at(-1).modelId, 'db');
+  assert.equal(l3.elements.at(-1).parentId, undefined);
+  assert.ok(l3.elements.at(-1).y >= l3.elements[0].h);
+
+  h.state.activeId = context.id;
+  h.state.selection = ['system'];
+  h.editing.deleteFromModel();
+  assert.ok(models.controller);
+  assert.match(h.log.status.at(-1), /연결된 C4 다이어그램을 먼저 닫으세요/);
+  h.state.diagrams = [context, l2];
+  h.editing.deleteFromModel();
+  assert.equal(models.api, undefined);
+  assert.equal(models.controller, undefined);
+  assert.equal(models[copied.modelId], undefined);
+  assert.ok(models.foreign);
+}
+
+{
   const h = harness({
     diagram: { id: 'd1', type: 'class', name: 'D', relations: [], elements: [view('l', 'lifeline')] },
     models: { 'model-l': { id: 'model-l', kind: 'lifeline', name: 'L' } },

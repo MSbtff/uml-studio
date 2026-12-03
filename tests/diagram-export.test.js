@@ -281,9 +281,9 @@ assert.throws(() => create({}), /contentBBox/);
   const diagram = state.diagrams[0];
   diagram.name = 'Architecture';
   diagram.relations = [];
-  for (const type of ['c4context', 'c4container']) {
+  for (const type of ['c4context', 'c4container', 'c4component']) {
     diagram.type = type;
-    diagram.elements = [{ id: 'system', kind: 'c4system', name: 'System', c4Boundary: type === 'c4container' }];
+    diagram.elements = [{ id: 'scope', kind: type === 'c4component' ? 'c4container' : 'c4system', name: 'Scope', c4Boundary: type !== 'c4context' }];
     assert.equal(controller.exportMermaidFile(), true);
     assert.equal(downloads.at(-1).filename, 'architecture.mmd');
     assert.equal(statuses.at(-1), 'Mermaid 전용 다이어그램 문법으로 내보냈습니다');
