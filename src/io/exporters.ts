@@ -1230,6 +1230,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const focus = (systems.find(({ view }) => view.c4ContextFocus) ?? systems[0])?.view;
     const boundary = isContainer ? systems.find(({ view }) => view.c4Boundary) : undefined;
     const lines = [isContainer ? 'C4Container' : 'C4Context'];
+    const defaultLayout = 'UpdateLayoutConfig($c4ShapeInRow="4")';
     const inside: string[] = [];
     const endpoints = new Map<string, string>();
 
@@ -1255,7 +1256,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const label = [boundary.model.name?.trim() || 'System', boundary.model.c4Description]
         .filter(Boolean).join('\n');
       lines.push(`  System_Boundary(${ids.get(boundary.view.id)}, "${c4MermaidText(label)}") {`,
-        ...inside, '  }');
+        ...(inside.length ? inside : [`    ${defaultLayout}`]), '  }');
     }
 
     const relationships = new Map<string, { name: string; protocol: string }[]>();
@@ -1279,6 +1280,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         lines.push(`  Rel(${pair}, "${c4MermaidText(label.filter(Boolean).join('\n'))}")`);
       }
     }
+    if (lines.length === 1) lines.push(`  ${defaultLayout}`);
     return lines.join('\n') + '\n';
   }
 

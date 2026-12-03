@@ -83,7 +83,7 @@ Create a **C4 System Context** diagram and add people, software systems, and the
 
 Place applications and databases inside the boundary and set their technologies and relationship protocols in Properties. Select the boundary and choose **Add Context Views** to place the linked L1 diagram’s people and other software systems outside the boundary. Each view shares its L1 model, and each model is added at most once. Use **Open System Context** to return to L1. Both C4 diagrams support project JSON, autosave, and SVG export.
 
-Choose **Mermaid** to export the active C4 diagram as native `C4Context` (L1) or `C4Container` (L2) source. The export includes system scope, element descriptions, container technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
+Choose **Mermaid** to export the active C4 diagram as native `C4Context` (L1) or `C4Container` (L2) source. The export includes system scope, element descriptions, container technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty system boundary’s label and draws its outline once it contains a container. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
 
 ## Import and export SQL DDL
 

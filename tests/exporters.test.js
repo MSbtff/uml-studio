@@ -89,6 +89,27 @@ const relation = (id, kind, from, to, extra) => ({
 }
 
 {
+  const emptyContainer = {
+    type: 'c4container',
+    elements: [element('erp', 'c4system', 'ERP', { c4Boundary: true, c4Description: 'Scope' })],
+    relations: [],
+  };
+  assert.equal(exportMermaid(emptyContainer, {}), [
+    'C4Container',
+    '  System_Boundary(c4_erp, "ERP<br/>Scope") {',
+    '    UpdateLayoutConfig($c4ShapeInRow="4")',
+    '  }',
+    '',
+  ].join('\n'));
+  const contextWithOnlyNotes = {
+    type: 'c4context',
+    elements: [element('note', 'note', 'Private note')],
+    relations: [],
+  };
+  assert.equal(exportMermaid(contextWithOnlyNotes, {}), 'C4Context\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
+}
+
+{
   const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [

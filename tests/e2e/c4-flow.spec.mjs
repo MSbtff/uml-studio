@@ -172,6 +172,7 @@ test('C4 rejects invalid relationship drops and can reopen the JSON backup', asy
   await clickCanvasElement(page, api);
   await clickCanvasElement(page, db);
   await page.getByLabel('Name', { exact: true }).fill('Stores invoices');
+  await expect(canvas.locator('g[data-rel]')).toContainText('Stores invoices');
 
   await dragSelectedRelationshipTarget(page, note);
   await dragSelectedRelationshipTarget(page, canvas, { x: 260, y: 96 });
@@ -333,6 +334,11 @@ test('C4 Mermaid downloads preserve context and container semantics', async ({ s
 
   await clickCanvasElement(page, system);
   await props.getByRole('button', { name: 'Open Container Diagram' }).click();
+  const emptyContainers = await downloadFromToolbar(page, 'exportmermaid');
+  expect(emptyContainers.text).toMatch(
+    /^C4Container\n  System_Boundary\(c4_\w+, "ERP “Billing”<br\/>Invoice & approval platform<br\/>Regional billing"\) {\n    UpdateLayoutConfig\(\$c4ShapeInRow="4"\)\n  }\n$/,
+  );
+  await testInfo.attach('c4-empty-container.mmd', { body: emptyContainers.text, contentType: 'text/plain' });
   await props.getByRole('button', { name: 'Add Context Views' }).click();
 
   const api = await createCanvasElement(page, 'Container', { x: 240, y: 180 });
