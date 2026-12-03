@@ -10,6 +10,7 @@ declare var UMLDiagramExport: DiagramExportApi;
 })(typeof globalThis !== 'undefined' ? globalThis : this, createDiagramExportModule);
 
 function createDiagramExportModule() {
+  const c4Model = globalThis.UMLC4Model ?? require('../model/c4-model.js') as C4ModelApi;
   const { label: uiLabel, text: uiText } = globalThis.UMLLanguage
     ?? require('../editor/language.js') as typeof UMLLanguage;
 
@@ -182,7 +183,7 @@ function createDiagramExportModule() {
     function exportMermaidFile() {
       const diagram = dg();
       if (!diagram.elements.length) { alert(uiText('There are no elements to export.', '내보낼 요소가 없습니다.')); return false; }
-      const isC4 = diagram.type === 'c4context' || diagram.type === 'c4container';
+      const isC4 = c4Model.isC4Diagram(diagram.type);
       let omittedMarkers = 0;
       const source = exporters.exportMermaid(diagram, state.models, count => { omittedMarkers += count; });
       download(exportName(diagram) + '.mmd', new Blob([source], { type: 'text/plain;charset=utf-8' }));
@@ -207,8 +208,8 @@ function createDiagramExportModule() {
     }
 
     function exportDrawioFile() {
-      if (dg().type === 'c4context' || dg().type === 'c4container') {
-        flashStatus(uiText('Export C4 diagrams as SVG or save the project as JSON.', 'C4 다이어그램은 SVG로 내보내거나 프로젝트 JSON으로 저장하세요'));
+      if (c4Model.isC4Diagram(dg().type)) {
+        flashStatus(uiText('Export C4 diagrams as Mermaid or SVG, or save the project as JSON.', 'C4 다이어그램은 Mermaid 또는 SVG로 내보내거나 프로젝트 JSON으로 저장하세요'));
         return false;
       }
       if (!dg().elements.length) { alert(uiText('There are no elements to export.', '내보낼 요소가 없습니다.')); return false; }

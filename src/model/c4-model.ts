@@ -17,10 +17,30 @@ function createC4Model() {
   type JsonRecord = Record<string, unknown>;
   type ContextView = { kind: string; c4ContextFocus?: boolean };
 
-  function systemBoundary<View extends { c4Boundary?: boolean }>(diagram: { type: string; elements: View[] }) {
-    return diagram.type === 'c4container'
-      ? diagram.elements.find(view => view.c4Boundary === true)
-      : undefined;
+  const scopes: Readonly<Partial<Record<string, { boundaryKind: string; ownedKind: string }>>> = Object.freeze({
+    c4container: { boundaryKind: 'c4system', ownedKind: 'c4container' },
+    c4component: { boundaryKind: 'c4container', ownedKind: 'c4component' },
+  });
+
+  function diagramScope(type: string) {
+    return Object.hasOwn(scopes, type) ? scopes[type] : undefined;
+  }
+
+  function isC4Diagram(type: string) {
+    return type === 'c4context' || !!diagramScope(type);
+  }
+
+  function scopeBoundary<View extends { c4Boundary?: boolean }>(diagram: { type: string; elements: View[] }) {
+    return diagramScope(diagram.type) ? diagram.elements.find(view => view.c4Boundary === true) : undefined;
+  }
+
+  function canPlaceScopedModel(diagram: EditorDiagram, model: DiagramModel) {
+    if (model.kind !== 'c4container' && model.kind !== 'c4component') return true;
+    const boundary = scopeBoundary(diagram);
+    if (!boundary?.modelId || model.id === boundary.modelId) return false;
+    if (model.kind === diagramScope(diagram.type)?.ownedKind) return model.c4OwnerModelId === boundary.modelId;
+    return diagram.type === 'c4component' && model.kind === 'c4container'
+      && model.c4OwnerModelId === boundary.c4OwnerModelId;
   }
 
   function contextSystem<View extends ContextView>(diagram: { elements: View[] }) {
@@ -28,19 +48,20 @@ function createC4Model() {
       || diagram.elements.find(view => view.kind === 'c4system');
   }
 
-  function updateContainerDiagramNames(diagrams: EditorDiagram[]) {
+  function updateScopedDiagramNames(diagrams: EditorDiagram[]) {
     diagrams.forEach(diagram => {
       if (!diagram.c4AutoName) return;
-      const system = systemBoundary(diagram);
-      if (system) {
-        const name = String(system.name || uiText('(unnamed)', '(이름 없음)')).slice(0, 200);
-        diagram.name = uiText('{0} · Containers', '{0} · 컨테이너', name);
-      }
+      const boundary = scopeBoundary(diagram);
+      if (!boundary) return;
+      const name = String(boundary.name || uiText('(unnamed)', '(이름 없음)')).slice(0, 200);
+      diagram.name = diagram.type === 'c4component'
+        ? uiText('{0} · Components', '{0} · 컴포넌트', name)
+        : uiText('{0} · Containers', '{0} · 컨테이너', name);
     });
   }
 
-  function layoutContainers(diagram: EditorDiagram) {
-    const boundary = systemBoundary(diagram);
+  function layoutScopedViews(diagram: EditorDiagram) {
+    const boundary = scopeBoundary(diagram);
     if (!boundary) return;
     diagram.elements.forEach(view => {
       if (view.parentId !== boundary.id) return;
@@ -52,43 +73,51 @@ function createC4Model() {
   }
 
   function isRelationshipEndpoint(kind: unknown, view: { c4Boundary?: unknown } | null | undefined) {
-    return !!view && !view.c4Boundary && (kind === 'c4person' || kind === 'c4system' || kind === 'c4container');
+    return !!view && !view.c4Boundary && (kind === 'c4person' || kind === 'c4system' || kind === 'c4container' || kind === 'c4component');
   }
 
   function validateDiagram(
     diagram: { id: string; type: string; elements: JsonRecord[]; relations: JsonRecord[] },
     modelFor: (view: JsonRecord) => JsonRecord | undefined,
   ) {
-    if (diagram.type !== 'c4context' && diagram.type !== 'c4container') return;
-    const isContainer = diagram.type === 'c4container';
+    if (!isC4Diagram(diagram.type)) return;
+    const scope = diagramScope(diagram.type);
+    const isComponent = diagram.type === 'c4component';
     const boundaries = diagram.elements.filter(view => view.c4Boundary === true);
-    if (boundaries.length !== Number(isContainer)) {
-      throw new Error(uiText('Invalid C4 system boundary: {0}', 'C4 시스템 경계가 올바르지 않습니다: {0}', diagram.id));
+    if (boundaries.length !== Number(!!scope)) {
+      throw new Error(isComponent
+        ? uiText('Invalid C4 container boundary: {0}', 'C4 컨테이너 경계가 올바르지 않습니다: {0}', diagram.id)
+        : uiText('Invalid C4 system boundary: {0}', 'C4 시스템 경계가 올바르지 않습니다: {0}', diagram.id));
     }
     const boundary = boundaries[0];
+    const boundaryModel = boundary && modelFor(boundary);
     const kinds = ['c4person', 'c4system', 'note'];
-    if (isContainer) kinds.push('c4container');
+    if (scope) kinds.push('c4container');
+    if (isComponent) kinds.push('c4component');
     const views = new Map(diagram.elements.map(view => [view.id, view]));
     let hasFocus = false;
     diagram.elements.forEach(view => {
       const model = modelFor(view);
       const kind = model?.kind;
       if (typeof kind !== 'string' || !kinds.includes(kind)
-        || (view.c4Boundary && (view !== boundary || kind !== 'c4system'))) {
+        || (view.c4Boundary && (view !== boundary || kind !== scope?.boundaryKind))) {
         throw new Error(uiText('Unsupported C4 element: {0}', '지원하지 않는 C4 요소: {0}', view.id));
       }
       if (view.c4ContextFocus) {
-        if (view.c4ContextFocus !== true || isContainer || kind !== 'c4system' || hasFocus) {
+        if (view.c4ContextFocus !== true || scope || kind !== 'c4system' || hasFocus) {
           throw new Error(uiText('Invalid C4 context system: {0}', 'C4 Context의 중심 시스템이 올바르지 않습니다: {0}', view.id));
         }
         hasFocus = true;
       }
-      if (kind === 'c4container') {
-        if (!boundary || view.parentId !== boundary.id || model?.c4OwnerModelId !== boundary.modelId) {
-          throw new Error(uiText('Invalid C4 container owner: {0}', 'C4 Container의 소속 시스템이 올바르지 않습니다: {0}', view.id));
+      if (kind === scope?.ownedKind) {
+        if (view.parentId !== boundary.id || model?.c4OwnerModelId !== boundary.modelId) {
+          throw new Error(isComponent
+            ? uiText('Invalid C4 component owner: {0}', 'C4 Component의 소속 컨테이너가 올바르지 않습니다: {0}', view.id)
+            : uiText('Invalid C4 container owner: {0}', 'C4 Container의 소속 시스템이 올바르지 않습니다: {0}', view.id));
         }
-      } else if (view.parentId || (boundary && view !== boundary && view.modelId === boundary.modelId)) {
-        throw new Error(uiText('Invalid C4 view placement: {0}', 'C4 시스템 경계의 뷰 배치가 올바르지 않습니다: {0}', view.id));
+      } else if (view.parentId || (boundary && view !== boundary && view.modelId === boundary.modelId)
+        || (isComponent && kind === 'c4container' && model?.c4OwnerModelId !== boundaryModel?.c4OwnerModelId)) {
+        throw new Error(uiText('Invalid C4 view placement: {0}', 'C4 경계의 뷰 배치가 올바르지 않습니다: {0}', view.id));
       }
     });
     diagram.relations.forEach(relation => {
@@ -104,5 +133,5 @@ function createC4Model() {
     return typeof boundary?.modelId === 'string' ? boundary.modelId : undefined;
   }
 
-  return { systemBoundary, contextSystem, updateContainerDiagramNames, layoutContainers, isRelationshipEndpoint, validateDiagram };
+  return { diagramScope, isC4Diagram, scopeBoundary, canPlaceScopedModel, contextSystem, updateScopedDiagramNames, layoutScopedViews, isRelationshipEndpoint, validateDiagram };
 }

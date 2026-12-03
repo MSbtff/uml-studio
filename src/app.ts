@@ -700,10 +700,12 @@ const {
   addDiagram,
   switchDiagram,
   openC4Container,
+  openC4Component,
   c4ContextFor,
+  c4ContainerFor,
   closeMenu: closeTabMenu,
 } = diagramTabs;
-register({ addDiagram, switchDiagram, openC4Container, c4ContextFor, closeTabMenu });
+register({ addDiagram, switchDiagram, openC4Container, openC4Component, c4ContextFor, c4ContainerFor, closeTabMenu });
 
 register({ erdColumnEditor: UMLErdColumnEditor, relationEndEditor: UMLRelationEndEditor });
 const quickEdit = UMLQuickEdit.create(provide(UMLQuickEdit));
@@ -791,7 +793,7 @@ function contentBBox() {
     });
   });
   const P = 32;
-  if (d.type === 'c4context' || d.type === 'c4container') {
+  if (globalThis.UMLC4Model.isC4Diagram(d.type)) {
     svg.querySelectorAll<SVGGElement>('g[data-rel]').forEach(group => {
       const { x, y, width, height } = group.getBBox();
       x0 = Math.min(x0, x); y0 = Math.min(y0, y);

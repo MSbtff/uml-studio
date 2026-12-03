@@ -84,6 +84,7 @@ function createPresentationRegistry() {
     c4person:     { label: 'Person', labelKo: '사용자', icon: 'P', color: '#225085' },
     c4system:     { label: 'Software System', labelKo: '소프트웨어 시스템', icon: 'S', color: '#225085' },
     c4container:  { label: 'Container', labelKo: '컨테이너', icon: 'C', color: '#35739c' },
+    c4component:  { label: 'Component', labelKo: '컴포넌트', icon: 'C', color: '#457d9e' },
     action:       { label: 'Action', labelKo: '동작', icon: 'A',  color: '#d1583a' },
     initial:      { label: 'Initial Node', labelKo: '시작 노드', icon: '●',  color: '#d1583a' },
     final:        { label: 'Final Node', labelKo: '종료 노드', icon: '◉',  color: '#d1583a' },

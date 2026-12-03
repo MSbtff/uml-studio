@@ -68,7 +68,7 @@ For a static preview, run `npm run preview` and open [http://127.0.0.1:8765](htt
 | UML structure                 | Class, Object, Package, Profile, Component, Deployment, Composite Structure                                |
 | UML behavior and interactions | Use Case, Activity, State Machine, Sequence, Communication, Timing, Interaction Overview, Information Flow |
 | SysML                         | Requirement, Block Definition, Internal Block, Parametric                                                  |
-| C4                            | System Context (L1), Container (L2)                                                                        |
+| C4                            | System Context (L1), Container (L2), Component (L3)                                                       |
 | Other                         | ER Diagram, Data Flow Diagram, Mind Map                                                                    |
 
 - Use **Models** to place another view of an existing model on a diagram. Copies of class, interface, and enumeration views share the same underlying model, so a rename appears in every view.
@@ -81,9 +81,11 @@ For a static preview, run `npm run preview` and open [http://127.0.0.1:8765](htt
 
 Create a **C4 System Context** diagram and add people, software systems, and their relationships. Select a software system and choose **Open Container Diagram** in Properties. UML Studio creates the L2 diagram on the first visit and reopens it on later visits. Its system boundary shares the L1 system model, so changes to the system name appear in both views.
 
-Place applications and databases inside the boundary and set their technologies and relationship protocols in Properties. Select the boundary and choose **Add Context Views** to place the linked L1 diagram’s people and other software systems outside the boundary. Each view shares its L1 model, and each model is added at most once. Use **Open System Context** to return to L1. Both C4 diagrams support project JSON, autosave, and SVG export.
+Place applications and databases inside the boundary and set their technologies and relationship protocols in Properties. Select the boundary and choose **Add Context Views** to place the linked L1 diagram’s people and other software systems outside the boundary. Each view shares its L1 model, and each model is added at most once. Use **Open System Context** to return to L1. All three C4 levels support project JSON, autosave, and SVG export.
 
-Choose **Mermaid** to export the active C4 diagram as native `C4Context` (L1) or `C4Container` (L2) source. The export includes system scope, element descriptions, container technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty system boundary’s label and draws its outline once it contains a container. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
+In L2, select a container and choose **Open Component Diagram** in Properties. L3 shares the selected container model and reopens the same diagram on later visits. Place **Component** elements inside the boundary, then set their descriptions, technologies, and relationship protocols. Use **Models** to place sibling containers outside the boundary as shared views. Select the boundary and choose **Open Container Diagram** to return to the source container in L2.
+
+Choose **Mermaid** to export the active C4 diagram as native `C4Context` (L1), `C4Container` (L2), or `C4Component` (L3) source. The export includes scope boundaries, element descriptions, technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty boundary’s label and draws its outline once it contains an element. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
 
 ## Import and export SQL DDL
 

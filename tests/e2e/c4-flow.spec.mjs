@@ -376,3 +376,127 @@ test('C4 Mermaid downloads preserve context and container semantics', async ({ s
   expect(relationships).toMatch(/Rel\(c4_\w+, c4_\w+, "Writes invoices", "JDBC & TLS"\)/);
   await testInfo.attach('c4-container.mmd', { body: containers.text, contentType: 'text/plain' });
 });
+
+test('C4 L3 shares its L2 container and preserves edited components through save and Mermaid export', async ({
+  studioPage: page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  await addDiagram(page, 'C4 System Context');
+
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const name = props.getByLabel('Name', { exact: true });
+  const description = props.getByLabel('Description', { exact: true });
+  const technology = props.getByLabel('Technology', { exact: true });
+  const tab = page.locator('#tabs .tab.active .tab-name');
+  const openContainer = props.getByRole('button', { name: 'Open Container Diagram', exact: true });
+  const openComponent = props.getByRole('button', { name: 'Open Component Diagram', exact: true });
+  const view = (label) => canvas.locator('g[data-element-family="c4"]').filter({ hasText: label });
+
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'ERP');
+  await openContainer.click();
+  await createCanvasElement(page, 'Container', { x: 510, y: 180 });
+  await renameSelectedElement(page, 'Invoice DB');
+  await props.getByLabel('Container Type').selectOption('database');
+  await technology.fill('PostgreSQL');
+  await description.fill('Persists invoices');
+
+  await createCanvasElement(page, 'Container', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Billing API');
+  await technology.fill('Node.js');
+  await description.fill('Handles billing');
+  await openComponent.click();
+  await expect(tab).toHaveText('Billing API · Components');
+  await expect(canvas).toContainText('Container Boundary');
+  await expect(technology).toHaveValue('Node.js');
+  const empty = await downloadFromToolbar(page, 'exportmermaid');
+  expect(empty.text).toMatch(/^C4Component\n  Container_Boundary\(/);
+  expect(empty.text).toContain('UpdateLayoutConfig');
+  await testInfo.attach('c4-empty-component.mmd', { body: empty.text, contentType: 'text/plain' });
+
+  await renameSelectedElement(page, 'Payments API');
+  await expect(tab).toHaveText('Payments API · Components');
+  await clickTool(page, 'Component');
+  await canvas.click({ position: { x: 28, y: 72 } });
+  await expect(page.locator('#status-left')).toContainText('Click inside the container boundary');
+  await expect(canvas.locator('g[data-element-family="c4"]')).toHaveCount(1);
+  await canvas.click({ position: { x: 240, y: 180 } });
+  await renameSelectedElement(page, 'Invoice Controller');
+  await technology.fill('Express');
+  await description.fill('Validates invoices');
+  await createCanvasElement(page, 'Component', { x: 510, y: 180 });
+  await renameSelectedElement(page, 'Invoice Repository');
+  await technology.fill('TypeScript');
+  await description.fill('Stores invoices');
+
+  await page.getByRole('button', { name: 'Models', exact: true }).click();
+  const models = page.locator('#model-repository-modal');
+  await expect(models.getByRole('button', { name: 'Select Payments API', exact: true })).toBeVisible();
+  await models.getByRole('button', { name: 'Add View Invoice DB', exact: true }).click();
+  await expect(view('Invoice DB')).toBeVisible();
+
+  await clickTool(page, 'Relationship');
+  await clickCanvasElement(page, view('Invoice Repository'));
+  await clickCanvasElement(page, view('Invoice DB'));
+  await name.fill('Writes invoices');
+  await props.getByLabel('Technology / Protocol').fill('SQL/TLS');
+  await expect(canvas.locator('g[data-rel]')).toContainText('Writes invoices [SQL/TLS]');
+
+  const mermaid = await downloadFromToolbar(page, 'exportmermaid');
+  expect(mermaid.filename).toMatch(/\.mmd$/);
+  expect(mermaid.text).toMatch(/^C4Component\n/);
+  expect(mermaid.text).toMatch(/ContainerDb\(c4_\w+, "Invoice DB", "PostgreSQL", "Persists invoices"\)/);
+  expect(mermaid.text).toMatch(/Container_Boundary\(c4_\w+, "Payments API<br\/>Node.js<br\/>Handles billing"\) {/);
+  expect(mermaid.text).toMatch(/Component\(c4_\w+, "Invoice Controller", "Express", "Validates invoices"\)/);
+  expect(mermaid.text).toMatch(/Component\(c4_\w+, "Invoice Repository", "TypeScript", "Stores invoices"\)/);
+  expect(mermaid.text).toMatch(/Rel\(c4_\w+, c4_\w+, "Writes invoices", "SQL\/TLS"\)/);
+  await testInfo.attach('c4-component.mmd', { body: mermaid.text, contentType: 'text/plain' });
+
+  const svg = await inspectSvg(page, (await downloadFromToolbar(page, 'exportsvg')).text);
+  expect(svg.labels).toEqual(
+    expect.arrayContaining([
+      'Container Boundary',
+      'Component · Express',
+      'Component · TypeScript',
+      'Writes invoices [SQL/TLS]',
+    ]),
+  );
+  expect(svg.databaseShape).toBe(true);
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const saved = JSON.parse(backup.text);
+  const l2 = saved.diagrams.find((diagram) => diagram.type === 'c4container');
+  const l3 = saved.diagrams.find((diagram) => diagram.type === 'c4component');
+  const boundary = l3.elements.find((element) => element.c4Boundary);
+  const l2Api = l2.elements.find((element) => saved.models[element.modelId].name === 'Payments API');
+  const l2Db = l2.elements.find((element) => saved.models[element.modelId].name === 'Invoice DB');
+  expect(boundary.modelId).toBe(l2Api.modelId);
+  expect(l3.elements.find((element) => element.modelId === l2Db.modelId).parentId).toBeUndefined();
+  const components = l3.elements.filter((element) => saved.models[element.modelId].kind === 'c4component');
+  expect(components).toHaveLength(2);
+  for (const component of components) {
+    expect(component.parentId).toBe(boundary.id);
+    expect(saved.models[component.modelId].c4OwnerModelId).toBe(boundary.modelId);
+  }
+  await waitForStoredProject(page, (data) =>
+    data.diagrams.some((diagram) => diagram.id === l3.id && diagram.relations.length === 1),
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab).toHaveText('Payments API · Components');
+  await expect(canvas).toContainText('Writes invoices [SQL/TLS]');
+
+  await reopenBackup(page, backup, 'Payments API · Components');
+  await expect(canvas).toContainText('Validates invoices');
+  await canvas.click({ position: { x: 230, y: 95 } });
+  await openContainer.click();
+  await expect(tab).toHaveText('ERP · Containers');
+  await expect(name).toHaveValue('Payments API');
+  await page.locator('#toolbar [data-cmd="deletemodel"]').click();
+  await expect(page.locator('#status-left')).toContainText('Close the linked C4 diagram');
+  await openComponent.click();
+  await expect(page.getByRole('tab', { name: 'Payments API · Components', exact: true })).toHaveCount(1);
+  const restored = await downloadFromToolbar(page, 'exportmermaid');
+  expect(restored.text).toBe(mermaid.text);
+});

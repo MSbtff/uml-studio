@@ -258,7 +258,7 @@ function createCanvasRendererModule() {
     }
 
     function orderedElements(d: EditorDiagram) {
-      if (d.type === 'c4container') {
+      if (c4Model.diagramScope(d.type)) {
         return d.elements.slice().sort((a, b) => Number(!!b.c4Boundary) - Number(!!a.c4Boundary));
       }
       if (d.type === 'sequence' || d.type === 'state') {
@@ -292,7 +292,7 @@ function createCanvasRendererModule() {
 
     function runLayoutPasses(d: EditorDiagram) {
       d.elements.forEach(normalizeSize);
-      if (d.type === 'c4container') c4Model.layoutContainers(d);
+      if (c4Model.diagramScope(d.type)) c4Model.layoutScopedViews(d);
       if (d.type === 'state') {
         layoutCompositeRegions(d);
         layoutConnectionPointRefs(d);
@@ -456,8 +456,8 @@ function createCanvasRendererModule() {
 
     function render() {
       const d = dg();
-      if (d.type === 'c4context' || d.type === 'c4container') {
-        c4Model.updateContainerDiagramNames(state.diagrams);
+      if (c4Model.isC4Diagram(d.type)) {
+        c4Model.updateScopedDiagramNames(state.diagrams);
       }
       const { drag, linking, marquee, hoveredMessageId } = interactionState();
       runLayoutPasses(d);

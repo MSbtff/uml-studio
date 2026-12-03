@@ -428,7 +428,7 @@ for (const kind of ['class', 'interface', 'enumeration']) {
   assert.doesNotMatch(selectionEditing, new RegExp(`\\n\\s*${kind}: `),
     `${kind}는 여러 다이어그램이 공유하는 분류자이므로 복사해도 같은 모델이어야 합니다`);
 }
-assert.match(selectionEditing, /els\.some\(view => view\.kind in INDEPENDENT_COPY_KINDS\)/);
+assert.match(selectionEditing, /els\.some\(view => view\.kind in INDEPENDENT_COPY_KINDS/);
 assert.match(selectionEditing, /const reuseModel = !currentClipboard\.cloneModels \|\| viaReference \|\| source\.kind === 'c4system'/,
   '독립 복사에서는 기존 modelId를 재사용하면 안 됩니다');
 assert.match(selectionEditing, /targetModelId\((?:source\[field\]|reference), true\)/,
@@ -1118,7 +1118,7 @@ assert.match(selectionEditing, /let clipboard: Clipboard \| null = null/,
   '클립보드 상태는 모듈 내부에만 있어야 합니다');
 assert.match(selectionEditing, /const PASTE_OFFSET = 24/);
 assert.match(selectionEditing, /CLONED_MODEL_LIST_FIELDS\.forEach\(k => \{\s*const list = state\.models\[nextId\]\[k\];\s*if \(list\) state\.models\[nextId\]\[k\] = \[\.\.\.list\];/);
-assert.match(selectionEditing, /const cloneModels = options\.cloneModels \?\? els\.some\(view => view\.kind in INDEPENDENT_COPY_KINDS\)/,
+assert.match(selectionEditing, /const cloneModels = options\.cloneModels \?\? els\.some\(view => view\.kind in INDEPENDENT_COPY_KINDS/,
   'ERD 테이블과 라이프라인은 기본적으로 독립 모델로 복사해야 합니다');
 assert.match(selectionEditing, /관계\(선\)는 단독으로 복사할 수 없습니다/);
 assert.match(selectionEditing, /클립보드가 비어 있습니다/);

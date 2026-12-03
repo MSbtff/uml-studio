@@ -408,8 +408,8 @@ function createRelationRulesModule() {
       if (kind === 'c4relationship' && (from === to || !c4Model.isRelationshipEndpoint(from?.kind, from)
         || !c4Model.isRelationshipEndpoint(to?.kind, to))) {
         return uiText(
-          'Connect C4 relationships between distinct people, software systems, or containers.',
-          'C4 관계는 서로 다른 사용자, 소프트웨어 시스템 또는 컨테이너 사이에 연결하세요',
+          'Connect C4 relationships between distinct people, software systems, containers, or components.',
+          'C4 관계는 서로 다른 사용자, 소프트웨어 시스템, 컨테이너 또는 컴포넌트 사이에 연결하세요',
         );
       }
       for (const rule of DIAGRAM_RULES) {

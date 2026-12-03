@@ -227,7 +227,8 @@ function createElementMeasureModule() {
       switch (e.kind) {
         case 'c4person':
         case 'c4system':
-        case 'c4container': {
+        case 'c4container':
+        case 'c4component': {
           const title = e.name || uiLabel('(unnamed)', '(이름 없음)');
           const titleWidth = tw(title, FONT13B) + 32;
           if (e.c4Boundary) return { title, minW: snapUp(Math.max(280, titleWidth)), minH: 144 };
@@ -235,10 +236,12 @@ function createElementMeasureModule() {
             c4person: uiLabel('Person', '사용자'),
             c4system: uiLabel('Software System', '소프트웨어 시스템'),
             c4container: uiLabel('Container', '컨테이너'),
+            c4component: uiLabel('Component', '컴포넌트'),
           }[e.kind];
           const detail = e.kind === 'c4container'
-            ? [e.c4ContainerType === 'database' ? uiLabel('Database', '데이터베이스') : '', e.c4Technology || ''].filter(Boolean) : [];
-          const subtitle = [typeLabel, ...detail].join(' · ');
+            ? [e.c4ContainerType === 'database' ? uiLabel('Database', '데이터베이스') : '', e.c4Technology || '']
+            : e.kind === 'c4component' ? [e.c4Technology || ''] : [];
+          const subtitle = [typeLabel, ...detail].filter(Boolean).join(' · ');
           const lines = e.c4Description ? wrapRequirementText(e.c4Description, 200) : [];
           const minW = [subtitle, ...lines].reduce((width, line) => Math.max(width, tw(line, FONT12) + 32),
             Math.max(192, titleWidth));

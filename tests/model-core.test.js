@@ -7,7 +7,7 @@ const {
   validateProjectData,
   stringifyProject,
 } = require('../dist/browser/model/model-core.js');
-const { layoutContainers, updateContainerDiagramNames } = require('../dist/browser/model/c4-model.js');
+const { layoutScopedViews, updateScopedDiagramNames } = require('../dist/browser/model/c4-model.js');
 
 const options = {
   diagramTypes: ['class'],
@@ -66,20 +66,78 @@ const options = {
   Object.assign(boundary, { x: 100, y: 100, w: 280, h: 144 });
   Object.assign(container, { x: 560, y: 80, w: 192, h: 72 });
   Object.assign(person, { x: 0, y: 0 });
-  layoutContainers(l2);
+  layoutScopedViews(l2);
   assert.equal(container.y, 164);
   assert.equal(boundary.x + boundary.w, container.x + container.w + 24);
   assert.equal(person.y, 0, 'People outside the boundary keep their own placement');
   assert.equal(container.c4OwnerModelId, boundary.modelId);
 
   l2.c4AutoName = true;
-  updateContainerDiagramNames(project.diagrams);
+  updateScopedDiagramNames(project.diagrams);
   assert.equal(l2.name, 'ERP Platform · 컨테이너');
   delete l2.c4AutoName;
   l2.name = 'Billing architecture';
   boundary.name = 'ERP Cloud';
-  updateContainerDiagramNames(project.diagrams);
+  updateScopedDiagramNames(project.diagrams);
   assert.equal(l2.name, 'Billing architecture', 'Renaming the system preserves a custom diagram title');
+}
+
+{
+  const c4Options = {
+    diagramTypes: ['c4container', 'c4component'],
+    elementKinds: ['c4system', 'c4container', 'c4component'],
+    relationKinds: ['c4relationship'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      system: { id: 'system', kind: 'c4system', name: 'ERP' },
+      other: { id: 'other', kind: 'c4system', name: 'Other system' },
+      api: { id: 'api', kind: 'c4container', name: 'API', c4OwnerModelId: 'system', c4ContainerType: 'application' },
+      db: { id: 'db', kind: 'c4container', name: 'DB', c4OwnerModelId: 'system', c4ContainerType: 'database' },
+      invoices: { id: 'invoices', kind: 'c4component', name: 'Invoices', c4OwnerModelId: 'api', c4Technology: 'TypeScript' },
+      writes: { id: 'writes', kind: 'c4relationship', name: 'Writes invoices', c4Technology: 'SQL' },
+    },
+    diagrams: [{
+      id: 'l2', type: 'c4container',
+      elements: [
+        { id: 'system-boundary', modelId: 'system', c4Boundary: true },
+        { id: 'api-view', modelId: 'api', parentId: 'system-boundary' },
+      ],
+      relations: [],
+    }, {
+      id: 'l3', type: 'c4component', c4AutoName: true,
+      elements: [
+        { id: 'api-boundary', modelId: 'api', c4Boundary: true },
+        { id: 'invoices-view', modelId: 'invoices', parentId: 'api-boundary' },
+        { id: 'db-view', modelId: 'db' },
+      ],
+      relations: [{ id: 'writes-view', modelId: 'writes', from: 'invoices-view', to: 'db-view' }],
+    }],
+  };
+  assert.equal(validateProjectData(project, c4Options), true);
+  for (const [mutate, error] of [
+    [data => delete data.diagrams[1].elements[0].c4Boundary, /컨테이너 경계/],
+    [data => { data.diagrams[1].elements[0].modelId = 'system'; }, /지원하지 않는 C4 요소/],
+    [data => { data.models.invoices.c4OwnerModelId = 'system'; }, /C4 Component 모델/],
+    [data => { data.models.invoices.c4OwnerModelId = 'db'; }, /소속 컨테이너/],
+    [data => { delete data.diagrams[1].elements[1].parentId; }, /소속 컨테이너/],
+    [data => { data.models.db.c4OwnerModelId = 'other'; }, /뷰 배치/],
+    [data => { data.diagrams[1].relations[0].to = 'api-boundary'; }, /관계의 연결 대상/],
+    [data => { data.diagrams.push({ ...data.diagrams[1], id: 'duplicate' }); }, /다이어그램이 중복/],
+  ]) {
+    const invalid = structuredClone(project);
+    mutate(invalid);
+    assert.throws(() => validateProjectData(invalid, c4Options), error);
+  }
+  hydrateProject(project.diagrams, project.models, () => assert.fail('L3 should use the L2 container model'));
+  project.diagrams[1].elements[0].name = 'Billing API';
+  updateScopedDiagramNames(project.diagrams);
+  const restored = JSON.parse(stringifyProject(project));
+  assert.equal(validateProjectData(restored, c4Options), true);
+  assert.equal(restored.diagrams[1].name, 'Billing API · 컴포넌트');
+  assert.equal(project.diagrams[0].elements[1].name, 'Billing API');
+  assert.equal(restored.models.invoices.c4Technology, 'TypeScript');
 }
 
 function legacyProject() {

@@ -337,4 +337,19 @@ const owner = (kind, extra = {}) => ({ id: `${kind}-owner`, kind, x: 40, y: 60, 
   assert.equal(diagram.elements[1].c4ContextFocus, undefined);
 }
 
+{
+  const boundary = { id: 'scope', modelId: 'api', kind: 'c4container', c4Boundary: true,
+    x: 100, y: 100, w: 500, h: 320 };
+  const { placement, diagram } = harness({ diagram: { type: 'c4component', elements: [boundary] } });
+  placement.placeElementForTool({ x: 0, y: 0 }, 'c4component', null);
+  assert.equal(diagram.elements.length, 1);
+  assert.match(statuses.at(-1), /컨테이너 경계 안/);
+  placement.placeElementForTool({ x: 200, y: 200 }, 'c4person', null);
+  assert.equal(diagram.elements.length, 1);
+  assert.match(statuses.at(-1), /컨테이너 경계 밖/);
+  placement.placeElementForTool({ x: 200, y: 200 }, 'c4component', null);
+  assert.equal(diagram.elements[1].parentId, boundary.id);
+  assert.equal(diagram.elements[1].c4OwnerModelId, boundary.modelId);
+}
+
 console.log('element placement tests: ok');

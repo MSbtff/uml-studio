@@ -415,10 +415,18 @@ function createElementPlacementModule() {
         return;
       }
       const diagram = dg();
-      const boundary = tool === 'c4container' ? c4Model.systemBoundary(diagram) : undefined;
-      if (tool === 'c4container' && (!boundary || p.x < boundary.x || p.y < boundary.y
-        || p.x > boundary.x + boundary.w || p.y > boundary.y + boundary.h)) {
-        flashStatus(uiText('Click inside the system boundary to place a container.', '시스템 경계 안을 클릭해 컨테이너를 배치하세요'));
+      const ownedKind = c4Model.diagramScope(diagram.type)?.ownedKind;
+      const scope = c4Model.scopeBoundary(diagram);
+      const boundary = tool === ownedKind ? scope : undefined;
+      const insideScope = scope && p.x >= scope.x && p.y >= scope.y && p.x <= scope.x + scope.w && p.y <= scope.y + scope.h;
+      if (tool === ownedKind && !insideScope) {
+        flashStatus(tool === 'c4component'
+          ? uiText('Click inside the container boundary to place a component.', '컨테이너 경계 안을 클릭해 컴포넌트를 배치하세요')
+          : uiText('Click inside the system boundary to place a container.', '시스템 경계 안을 클릭해 컨테이너를 배치하세요'));
+        return;
+      }
+      if (diagram.type === 'c4component' && insideScope && (tool === 'c4person' || tool === 'c4system')) {
+        flashStatus(uiText('Click outside the container boundary to place a person or system.', '컨테이너 경계 밖을 클릭해 사용자나 시스템을 배치하세요'));
         return;
       }
       snapshot();

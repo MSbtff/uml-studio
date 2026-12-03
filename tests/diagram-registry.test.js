@@ -12,7 +12,7 @@ const {
 
 assert.deepEqual(Object.keys(DIAGRAM_TOOLS).sort(), Object.keys(DIAGRAM_META).sort(),
   '모든 다이어그램은 메타데이터와 도구 구성을 함께 가져야 합니다');
-assert.equal(Object.keys(DIAGRAM_META).length, 24);
+assert.equal(Object.keys(DIAGRAM_META).length, 25);
 
 Object.entries(DIAGRAM_META).forEach(([type, meta]) => {
   assert.ok(meta.label, `${type} 다이어그램 라벨이 필요합니다`);
@@ -34,6 +34,9 @@ assert.equal(diagramAllowsElementKind('class', 'class'), true);
 assert.equal(diagramAllowsElementKind('class', 'actor'), false);
 assert.equal(diagramAllowsElementKind('informationflow', 'component'), true,
   '재사용 요소도 허용 요소로 판정해야 합니다');
+assert.equal(diagramAllowsElementKind('c4component', 'c4component'), true);
+assert.equal(diagramAllowsElementKind('c4component', 'c4container'), true);
+assert.equal(diagramAllowsElementKind('c4container', 'c4component'), false);
 assert.equal(diagramAllowsElementKind('unknown', 'class'), false);
 assert.equal(diagramAllowsRelationKind('erd', 'erd-1n'), true);
 assert.equal(diagramAllowsRelationKind('erd', 'generalization'), false);

@@ -540,4 +540,25 @@ DERIVED_VIEW_KINDS.concat(['timingstate']).forEach(kind => {
   assert.doesNotThrow(() => h.repo.close(), 'close는 몇 번 불러도 안전해야 합니다');
 }
 
+{
+  const boundary = { id: 'scope', modelId: 'api', c4Boundary: true, c4OwnerModelId: 'erp', x: 96, y: 64, w: 448, h: 240 };
+  const diagram = { id: 'l3', type: 'c4component', elements: [boundary], relations: [] };
+  const models = {
+    api: { id: 'api', kind: 'c4container', c4OwnerModelId: 'erp' },
+    db: { id: 'db', kind: 'c4container', c4OwnerModelId: 'erp' },
+    other: { id: 'other', kind: 'c4container', c4OwnerModelId: 'another-system' },
+    controller: { id: 'controller', kind: 'c4component', c4OwnerModelId: 'api' },
+    foreign: { id: 'foreign', kind: 'c4component', c4OwnerModelId: 'db' },
+  };
+  const { repo } = harness({ diagram, models });
+  assert.equal(repo.createViewForModel('api'), null);
+  assert.equal(repo.createViewForModel('other'), null);
+  assert.equal(repo.createViewForModel('foreign'), null);
+  const sibling = repo.createViewForModel('db');
+  assert.equal(sibling.modelId, 'db');
+  assert.equal(sibling.parentId, undefined);
+  assert.ok(sibling.y >= boundary.y + boundary.h);
+  assert.equal(repo.createViewForModel('controller').parentId, boundary.id);
+}
+
 console.log('model repository tests: ok');

@@ -28,6 +28,7 @@ function createDiagramRegistry() {
     erd:        { label: 'ER Diagram', labelKo: 'ER 다이어그램', code: 'ER', color: '#b3417a' },
     c4context:  { label: 'C4 System Context', labelKo: 'C4 시스템 컨텍스트', code: 'L1', color: '#225085' },
     c4container:{ label: 'C4 Container', labelKo: 'C4 컨테이너', code: 'L2', color: '#35739c', fromContext: true },
+    c4component:{ label: 'C4 Component', labelKo: 'C4 컴포넌트', code: 'L3', color: '#457d9e', fromContext: true },
     dfd:        { label: 'Data Flow Diagram', labelKo: '데이터 흐름 다이어그램', code: 'DF', color: '#3a8fb0' },
     mindmap:    { label: 'Mindmap', labelKo: '마인드맵', code: 'MM', color: '#d1863a' },
     state:      { label: 'State Machine Diagram', labelKo: '상태 머신 다이어그램', code: 'SM', color: '#5b72b2' },
@@ -130,6 +131,11 @@ function createDiagramRegistry() {
     },
     c4container: {
       elements: ['c4person', 'c4system', 'c4container', 'note'],
+      relations: ['c4relationship', 'notelink'],
+    },
+    c4component: {
+      elements: ['c4component', 'c4person', 'c4system', 'note'],
+      reuseElements: ['c4container'],
       relations: ['c4relationship', 'notelink'],
     },
     dfd: {

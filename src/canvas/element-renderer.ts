@@ -51,7 +51,7 @@ function createElementRendererModule() {
   const { label: uiLabel } = globalThis.UMLLanguage
     ?? require('../editor/language.js') as typeof UMLLanguage;
   const FAMILY_KINDS = Object.freeze({
-    c4: Object.freeze(['c4person', 'c4system', 'c4container']),
+    c4: Object.freeze(['c4person', 'c4system', 'c4container', 'c4component']),
     structure: Object.freeze(["note","requirement","block","valuetype","interfaceblock","constraintblock","ibdframe","parametricframe","package","model","subsystem","actor","usecase","boundary","collaboration","collaborationuse","part","reference","value","constraintproperty","constraintparameter","port"]),
     activity: Object.freeze(["swimlanev","swimlaneh","interruptibleregion","structuredactivity","expansionregion","inputpin","outputpin","expansioninput","expansionoutput","action","sendsignal","acceptsignal","timeevent","initial","final","flowfinal","decision","merge","forkbar","joinbar","objectnode","activityparameter","centralbuffer","activitydatastore"]),
     state: Object.freeze(["state","compositestate","submachinestate","region","stateinitial","statefinal","choice","junction","statefork","shallowhistory","deephistory","entrypoint","exitpoint","terminate","connectionpointref"]),
@@ -1159,13 +1159,15 @@ function createElementRendererModule() {
         el('rect', { x, y, width: w, height: h, rx: 8, fill: '#f8fbff', stroke: '#567390',
           'stroke-width': 1.5, 'stroke-dasharray': '7 4' }, g);
         text(g, m.title, x + 16, y + 24, { size: 13, bold: true, color: '#163552' });
-        text(g, uiLabel('Software System Boundary', '소프트웨어 시스템 경계'), x + 16, y + 42, { size: 12, color: '#46627c' });
+        const boundaryLabel = e.kind === 'c4container' ? uiLabel('Container Boundary', '컨테이너 경계')
+          : uiLabel('Software System Boundary', '소프트웨어 시스템 경계');
+        text(g, boundaryLabel, x + 16, y + 42, { size: 12, color: '#46627c' });
         return;
       }
       const diagram = currentDiagram();
-      const external = e.kind === 'c4system' && (diagram.type === 'c4container'
-        || c4Model.contextSystem(diagram)?.id !== e.id);
-      const fill = external ? '#eef1f4' : e.kind === 'c4container' ? '#e5f3fa' : '#e4edff';
+      const external = (e.kind === 'c4system' && (diagram.type !== 'c4context'
+        || c4Model.contextSystem(diagram)?.id !== e.id)) || (diagram.type === 'c4component' && e.kind === 'c4container');
+      const fill = external ? '#eef1f4' : ['c4container', 'c4component'].includes(e.kind) ? '#e5f3fa' : '#e4edff';
       const stroke = external ? '#586674' : '#315b89';
       const shape = { fill, stroke, 'stroke-width': 1.5 };
       if (e.c4ContainerType === 'database') {

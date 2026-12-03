@@ -123,6 +123,7 @@ const dependencies = {
     class: { label: 'Class Diagram', color: '#111', code: 'CL' },
     sequence: { label: 'Sequence Diagram', color: '#222', code: 'SQ' },
     c4container: { label: 'C4 Container', color: '#35739c', code: 'L2', fromContext: true },
+    c4component: { label: 'C4 Component', color: '#457d9e', code: 'L3', fromContext: true },
     ibd: { label: 'Internal Block Diagram', color: '#333', code: 'IB' },
   },
 };
@@ -207,5 +208,24 @@ controller.openC4Container(system);
 assert.equal(state.activeId, container.id);
 assert.deepEqual(state.selection, [boundary.id]);
 assert.equal(snapshotCalls, beforeReopen, 'Reopening L2 should keep the existing diagram');
+
+const api = { id: 'api-view', modelId: 'm-api', name: 'API', kind: 'c4container', c4OwnerModelId: system.modelId };
+container.elements.push(api);
+state.models[api.modelId] = { ...api, id: api.modelId };
+assert.equal(controller.addDiagram('c4component', system), null);
+controller.openC4Component(api);
+const component = state.diagrams.at(-1);
+const containerBoundary = component.elements[0];
+assert.equal(component.type, 'c4component');
+assert.equal(containerBoundary.kind, 'c4container');
+assert.equal(containerBoundary.modelId, api.modelId);
+assert.equal(containerBoundary.c4Boundary, true);
+assert.deepEqual(controller.c4ContainerFor({ ...containerBoundary, c4OwnerModelId: system.modelId }), { diagram: container, view: api });
+controller.switchDiagram(container.id);
+const beforeComponentReopen = snapshotCalls;
+controller.openC4Component(api);
+assert.equal(state.activeId, component.id);
+assert.deepEqual(state.selection, [containerBoundary.id]);
+assert.equal(snapshotCalls, beforeComponentReopen);
 
 console.log('diagram tabs tests: ok');
