@@ -193,7 +193,8 @@ function createDiagramExportModule() {
           'Mermaid 내보내기에서 통신 경로 끝점 기호 {0}개가 생략됐습니다. 파일 주석을 확인하세요.',
           omittedMarkers, omittedMarkers === 1 ? '' : 's',
         ));
-      } else if (isC4 && diagram.elements.some(view => (state.models[view.modelId]?.kind ?? view.kind) === 'note')) {
+      } else if (isC4 && diagram.type !== 'c4code'
+        && diagram.elements.some(view => (state.models[view.modelId]?.kind ?? view.kind) === 'note')) {
         flashStatus(uiText(
           'Exported using Mermaid C4 syntax. Notes and note links were omitted.',
           'Mermaid C4 문법으로 내보냈습니다. 메모와 메모 연결은 생략됐습니다.',

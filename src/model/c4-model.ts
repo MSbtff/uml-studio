@@ -10,20 +10,39 @@ declare var UMLC4Model: C4ModelApi;
 })(globalThis, createC4Model);
 
 function createC4Model() {
-  const { text: uiText } = globalThis.UMLLanguage
+  const { label: uiLabel, text: uiText } = globalThis.UMLLanguage
     ?? require('../editor/language.js') as typeof UMLLanguage;
   const BOUNDARY_PADDING = 24;
   const BOUNDARY_HEADER = 64;
   type JsonRecord = Record<string, unknown>;
   type ContextView = { kind: string; c4ContextFocus?: boolean };
 
-  const scopes: Readonly<Partial<Record<string, { boundaryKind: string; ownedKind: string }>>> = Object.freeze({
+  const scopes: Readonly<Partial<Record<string, { boundaryKind: string; ownedKind?: string }>>> = Object.freeze({
     c4container: { boundaryKind: 'c4system', ownedKind: 'c4container' },
     c4component: { boundaryKind: 'c4container', ownedKind: 'c4component' },
+    c4code: { boundaryKind: 'c4component' },
   });
 
   function diagramScope(type: string) {
     return Object.hasOwn(scopes, type) ? scopes[type] : undefined;
+  }
+
+  function codeRegistry() {
+    return globalThis.UMLDiagramRegistry ?? require('./diagram-registry.js') as DiagramRegistryApi;
+  }
+
+  function scopeContainsKind(type: string, kind: unknown) {
+    return type === 'c4code' ? codeRegistry().isCodeClassifier(kind)
+      : typeof kind === 'string' && kind === diagramScope(type)?.ownedKind;
+  }
+
+  function isCodeRelationship(kind: unknown, from: unknown, to: unknown) {
+    const { isCodeClassifier, diagramAllowsRelationKind } = codeRegistry();
+    if (typeof kind !== 'string' || !diagramAllowsRelationKind('c4code', kind)) return false;
+    if (kind === 'notelink') {
+      return (from === 'note' && (to === 'note' || isCodeClassifier(to))) || (to === 'note' && isCodeClassifier(from));
+    }
+    return isCodeClassifier(from) && isCodeClassifier(to);
   }
 
   function isC4Diagram(type: string) {
@@ -35,12 +54,19 @@ function createC4Model() {
   }
 
   function canPlaceScopedModel(diagram: EditorDiagram, model: DiagramModel) {
+    if (diagram.type === 'c4code') return !scopeContainsKind(diagram.type, model.kind) || !!scopeBoundary(diagram);
     if (model.kind !== 'c4container' && model.kind !== 'c4component') return true;
     const boundary = scopeBoundary(diagram);
     if (!boundary?.modelId || model.id === boundary.modelId) return false;
     if (model.kind === diagramScope(diagram.type)?.ownedKind) return model.c4OwnerModelId === boundary.modelId;
     return diagram.type === 'c4component' && model.kind === 'c4container'
       && model.c4OwnerModelId === boundary.c4OwnerModelId;
+  }
+
+  function boundaryLabel(kind: string) {
+    if (kind === 'c4component') return uiLabel('Component Boundary', '컴포넌트 경계');
+    if (kind === 'c4container') return uiLabel('Container Boundary', '컨테이너 경계');
+    return uiLabel('Software System Boundary', '소프트웨어 시스템 경계');
   }
 
   function contextSystem<View extends ContextView>(diagram: { elements: View[] }) {
@@ -54,9 +80,9 @@ function createC4Model() {
       const boundary = scopeBoundary(diagram);
       if (!boundary) return;
       const name = String(boundary.name || uiText('(unnamed)', '(이름 없음)')).slice(0, 200);
-      diagram.name = diagram.type === 'c4component'
-        ? uiText('{0} · Components', '{0} · 컴포넌트', name)
-        : uiText('{0} · Containers', '{0} · 컨테이너', name);
+      if (diagram.type === 'c4code') diagram.name = uiText('{0} · Code', '{0} · 코드', name);
+      else if (diagram.type === 'c4component') diagram.name = uiText('{0} · Components', '{0} · 컴포넌트', name);
+      else diagram.name = uiText('{0} · Containers', '{0} · 컨테이너', name);
     });
   }
 
@@ -76,10 +102,38 @@ function createC4Model() {
     return !!view && !view.c4Boundary && (kind === 'c4person' || kind === 'c4system' || kind === 'c4container' || kind === 'c4component');
   }
 
-  function validateDiagram(
-    diagram: { id: string; type: string; elements: JsonRecord[]; relations: JsonRecord[] },
-    modelFor: (view: JsonRecord) => JsonRecord | undefined,
-  ) {
+  type C4DiagramData = { id: string; type: string; elements: JsonRecord[]; relations: JsonRecord[] };
+  type ModelFor = (view: JsonRecord) => JsonRecord | undefined;
+
+  function validateCodeDiagram(diagram: C4DiagramData, modelFor: ModelFor) {
+    const boundaries = diagram.elements.filter(view => view.c4Boundary === true);
+    const [boundary] = boundaries;
+    if (boundaries.length !== 1 || modelFor(boundary)?.kind !== 'c4component'
+      || typeof boundary.modelId !== 'string' || boundary.parentId || boundary.c4ContextFocus) {
+      throw new Error(uiText('Invalid C4 component boundary: {0}', 'C4 컴포넌트 경계가 올바르지 않습니다: {0}', diagram.id));
+    }
+    const { isCodeClassifier } = codeRegistry();
+    const kindsByView = new Map<unknown, unknown>();
+    for (const view of diagram.elements) {
+      if (view === boundary) continue;
+      const kind = modelFor(view)?.kind;
+      if (view.c4Boundary || view.c4ContextFocus || (kind === 'note' ? !!view.parentId
+        : !isCodeClassifier(kind) || view.parentId !== boundary.id)) {
+        throw new Error(uiText('Invalid C4 Code view: {0}', 'C4 Code 뷰의 배치가 올바르지 않습니다: {0}', view.id));
+      }
+      kindsByView.set(view.id, kind);
+    }
+    for (const relation of diagram.relations) {
+      const kind = modelFor(relation)?.kind;
+      if (!isCodeRelationship(kind, kindsByView.get(relation.from), kindsByView.get(relation.to))) {
+        throw new Error(uiText('Invalid C4 Code relationship: {0}', 'C4 Code 관계가 올바르지 않습니다: {0}', relation.id));
+      }
+    }
+    return boundary.modelId;
+  }
+
+  function validateDiagram(diagram: C4DiagramData, modelFor: ModelFor) {
+    if (diagram.type === 'c4code') return validateCodeDiagram(diagram, modelFor);
     if (!isC4Diagram(diagram.type)) return;
     const scope = diagramScope(diagram.type);
     const isComponent = diagram.type === 'c4component';
@@ -133,5 +187,5 @@ function createC4Model() {
     return typeof boundary?.modelId === 'string' ? boundary.modelId : undefined;
   }
 
-  return { diagramScope, isC4Diagram, scopeBoundary, canPlaceScopedModel, contextSystem, updateScopedDiagramNames, layoutScopedViews, isRelationshipEndpoint, validateDiagram };
+  return { diagramScope, scopeContainsKind, isC4Diagram, scopeBoundary, boundaryLabel, canPlaceScopedModel, contextSystem, updateScopedDiagramNames, layoutScopedViews, isRelationshipEndpoint, isCodeRelationship, validateDiagram };
 }

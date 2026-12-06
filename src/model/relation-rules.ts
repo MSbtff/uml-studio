@@ -405,6 +405,10 @@ function createRelationRulesModule() {
     ]);
 
     function relationError(kind: string, from: CandidateEndpoint, to: CandidateEndpoint, ignoredRelationId = '') {
+      if (dg().type === 'c4code' && !c4Model.isCodeRelationship(kind, from?.kind, to?.kind)) {
+        return uiText('Connect UML relationships between code elements, or attach a note with Note Link.',
+          'UML 관계는 코드 요소 사이에 연결하고 메모는 메모 연결을 사용하세요');
+      }
       if (kind === 'c4relationship' && (from === to || !c4Model.isRelationshipEndpoint(from?.kind, from)
         || !c4Model.isRelationshipEndpoint(to?.kind, to))) {
         return uiText(

@@ -140,6 +140,72 @@ const options = {
   assert.equal(restored.models.invoices.c4Technology, 'TypeScript');
 }
 
+{
+  const c4Options = {
+    diagramTypes: ['class', 'c4code'],
+    elementKinds: ['class', 'interface', 'note', 'c4system', 'c4container', 'c4component'],
+    relationKinds: ['dependency', 'notelink', 'c4relationship'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      system: { id: 'system', kind: 'c4system' },
+      api: { id: 'api', kind: 'c4container', c4OwnerModelId: 'system', c4ContainerType: 'application' },
+      billing: { id: 'billing', kind: 'c4component', c4OwnerModelId: 'api', name: 'Billing' },
+      service: { id: 'service', kind: 'class', name: 'Service', operations: ['+ bill(): Money'] },
+      dao: { id: 'dao', kind: 'interface', name: 'DAO' },
+      note: { id: 'note', kind: 'note', text: 'Shared model' },
+      dependency: { id: 'dependency', kind: 'dependency' },
+      noteLink: { id: 'noteLink', kind: 'notelink' },
+    },
+    diagrams: [{
+      id: 'classes', type: 'class',
+      elements: [{ id: 'service-original', modelId: 'service' }], relations: [],
+    }, {
+      id: 'code', type: 'c4code', c4AutoName: true,
+      elements: [
+        { id: 'scope', modelId: 'billing', c4Boundary: true },
+        { id: 'service-code', modelId: 'service', parentId: 'scope' },
+        { id: 'dao-code', modelId: 'dao', parentId: 'scope' },
+        { id: 'note-code', modelId: 'note' },
+      ],
+      relations: [
+        { id: 'dep', modelId: 'dependency', from: 'service-code', to: 'dao-code' },
+        { id: 'note-link', modelId: 'noteLink', from: 'note-code', to: 'service-code' },
+      ],
+    }],
+  };
+  assert.equal(validateProjectData(project, c4Options), true);
+  for (const [mutate, error] of [
+    [data => { delete data.diagrams[1].elements[0].c4Boundary; }, /컴포넌트 경계/],
+    [data => { data.diagrams[1].elements[0].modelId = 'api'; }, /컴포넌트 경계/],
+    [data => { data.diagrams[1].elements[0].c4ContextFocus = true; }, /컴포넌트 경계/],
+    [data => { data.diagrams[1].elements[0].parentId = 'note-code'; }, /컴포넌트 경계/],
+    [data => { delete data.diagrams[1].elements[1].parentId; }, /C4 Code 뷰/],
+    [data => { data.diagrams[1].elements[1].modelId = 'api'; }, /C4 Code 뷰/],
+    [data => { data.diagrams[1].elements[3].parentId = 'scope'; }, /C4 Code 뷰/],
+    [data => { data.diagrams[1].relations[0].to = 'scope'; }, /C4 Code 관계/],
+    [data => { data.diagrams[1].relations[1].to = 'scope'; }, /C4 Code 관계/],
+    [data => { data.diagrams[1].relations[0].to = 'note-code'; }, /C4 Code 관계/],
+    [data => { data.models.dependency.kind = 'c4relationship'; }, /C4 Code 관계/],
+    [data => { data.diagrams.push({ ...data.diagrams[1], id: 'duplicate' }); }, /같은 컴포넌트/],
+  ]) {
+    const invalid = structuredClone(project);
+    mutate(invalid);
+    assert.throws(() => validateProjectData(invalid, c4Options), error);
+  }
+  hydrateProject(project.diagrams, project.models, () => assert.fail('Code should reuse the existing models'));
+  const [scope, service] = project.diagrams[1].elements;
+  scope.name = 'Accounting';
+  service.operations = ['+ total(): Money'];
+  updateScopedDiagramNames(project.diagrams);
+  const restored = JSON.parse(stringifyProject(project));
+  assert.equal(validateProjectData(restored, c4Options), true);
+  assert.equal(restored.diagrams[1].name, 'Accounting · 코드');
+  assert.deepEqual(project.diagrams[0].elements[0].operations, ['+ total(): Money']);
+  assert.equal(restored.models.service.c4OwnerModelId, undefined);
+}
+
 function legacyProject() {
   return {
     version: 10,

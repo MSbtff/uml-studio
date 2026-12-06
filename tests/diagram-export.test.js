@@ -294,6 +294,18 @@ assert.throws(() => create({}), /contentBBox/);
 }
 
 {
+  const { deps, state, statuses } = harness();
+  const controller = create({ ...deps, exporters: { ...deps.exporters, exportMermaid } });
+  const diagram = state.diagrams[0];
+  diagram.type = 'c4code';
+  diagram.elements = [{ id: 'scope', kind: 'c4component', c4Boundary: true, name: 'Billing' },
+    { id: 'note', kind: 'note', text: 'Invariant' }];
+  diagram.relations = [];
+  assert.equal(controller.exportMermaidFile(), true);
+  assert.equal(statuses.at(-1), 'Mermaid 전용 다이어그램 문법으로 내보냈습니다');
+}
+
+{
   const { controller, state, downloads, statuses, alerts, modals } = harness();
   state.diagrams.push({
     id: 'erd', type: 'erd', name: 'Account ERD',

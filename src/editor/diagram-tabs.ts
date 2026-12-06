@@ -133,7 +133,7 @@ function createDiagramTabsModule() {
       return true;
     }
 
-    function openC4Scope(type: 'c4container' | 'c4component', owner: DiagramElement) {
+    function openC4Scope(type: 'c4container' | 'c4component' | 'c4code', owner: DiagramElement) {
       if (!owner.modelId) return;
       for (const diagram of state.diagrams) {
         if (diagram.type !== type) continue;
@@ -156,11 +156,23 @@ function createDiagramTabsModule() {
       openC4Scope('c4component', container);
     }
 
-    function c4ContainerFor(container: DiagramElement) {
-      const diagram = state.diagrams.find(candidate => candidate.type === 'c4container'
-        && c4Model.scopeBoundary(candidate)?.modelId === container.c4OwnerModelId);
-      const view = diagram?.elements.find(candidate => candidate.modelId === container.modelId);
+    function openC4Code(component: DiagramElement) {
+      openC4Scope('c4code', component);
+    }
+
+    function c4ParentFor(type: 'c4container' | 'c4component', child: DiagramElement) {
+      const diagram = state.diagrams.find(candidate => candidate.type === type
+        && c4Model.scopeBoundary(candidate)?.modelId === child.c4OwnerModelId);
+      const view = diagram?.elements.find(candidate => candidate.modelId === child.modelId);
       return diagram && view ? { diagram, view } : undefined;
+    }
+
+    function c4ContainerFor(container: DiagramElement) {
+      return c4ParentFor('c4container', container);
+    }
+
+    function c4ComponentFor(component: DiagramElement) {
+      return c4ParentFor('c4component', component);
     }
 
     function c4ContextFor(system: DiagramElement) {
@@ -395,8 +407,10 @@ function createDiagramTabsModule() {
       switchDiagram,
       openC4Container,
       openC4Component,
+      openC4Code,
       c4ContextFor,
       c4ContainerFor,
+      c4ComponentFor,
       deleteDiagram,
       focusRenderedTab,
       render,

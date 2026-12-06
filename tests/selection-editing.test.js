@@ -771,4 +771,36 @@ assert.throws(() => create({}), /adoptView/);
   assert.equal(h.log.status.at(-1), '이미 맨 뒤의 커넥터입니다');
 }
 
+{
+  const { diagramAllowsElementKind } = require('../dist/browser/model/diagram-registry.js');
+  const models = {
+    'model-owner': { id: 'model-owner', kind: 'c4component', name: 'Billing' },
+    'model-service': { id: 'model-service', kind: 'class', name: 'Service' },
+    'model-contract': { id: 'model-contract', kind: 'interface', name: 'Contract' },
+    dependency: { id: 'dependency', kind: 'dependency', name: 'uses' },
+    invalid: { id: 'invalid', kind: 'notelink' },
+  };
+  const original = {
+    id: 'classes', type: 'class', elements: [view('service', 'class'), view('contract', 'interface')],
+    relations: [{ id: 'a', modelId: 'dependency', from: 'service', to: 'contract' },
+      { id: 'b', modelId: 'invalid', from: 'service', to: 'contract' }],
+  };
+  const boundary = view('owner', 'c4component', { c4Boundary: true });
+  const code = { id: 'code', type: 'c4code', elements: [boundary], relations: [] };
+  const h = harness({ diagram: original, extraDiagrams: [code], models, deps: { diagramAllowsElementKind } });
+  h.state.selection = ['service', 'contract'];
+  h.editing.copySelection();
+  h.state.activeId = code.id;
+  h.editing.pasteClipboard();
+  assert.deepEqual(code.elements.slice(1).map(item => [item.modelId, item.parentId]),
+    [['model-service', boundary.id], ['model-contract', boundary.id]]);
+  assert.deepEqual(code.relations.map(item => item.modelId), ['dependency']);
+  assert.equal(models['model-service'].c4OwnerModelId, undefined);
+  h.editing.deleteSelection();
+  assert.deepEqual(code.elements, [boundary]);
+  assert.equal(original.elements.length, 2);
+  assert.equal(original.relations.length, 2);
+  assert.ok(models['model-service']);
+}
+
 console.log('selection editing tests: ok');

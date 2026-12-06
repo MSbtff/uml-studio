@@ -143,6 +143,56 @@ const relation = (id, kind, from, to, extra) => ({
 }
 
 {
+  const models = {
+    billing: { id: 'billing', kind: 'c4component', name: 'Billing <API> & "Core"' },
+    service: { id: 'service', kind: 'class', name: 'InvoiceService', attributes: ['- currency: string'], operations: ['+ total(): Money'] },
+    dao: { id: 'dao', kind: 'interface', name: 'Repository', operations: ['+ store(): void'] },
+    status: { id: 'status', kind: 'enumeration', name: 'InvoiceStatus', literals: ['PENDING', 'APPROVED'] },
+    depends: { id: 'depends', kind: 'dependency', name: 'stores' },
+    note: { id: 'note', kind: 'note', text: 'Billing invariant' },
+    link: { id: 'link', kind: 'notelink' },
+  };
+  const scope = { id: 'scope', modelId: 'billing', c4Boundary: true };
+  const diagram = {
+    type: 'c4code', name: 'Billing Code', elements: [
+      scope,
+      { id: 'service', modelId: 'service', parentId: scope.id },
+      { id: 'dao', modelId: 'dao', parentId: scope.id },
+      { id: 'status', modelId: 'status', parentId: scope.id },
+      { id: 'note', modelId: 'note' },
+    ],
+    relations: [
+      { id: 'depends', modelId: 'depends', from: 'service', to: 'dao' },
+      { id: 'link', modelId: 'link', from: 'note', to: 'service' },
+    ],
+  };
+  assert.equal(exportMermaid(diagram, models), [
+    'classDiagram',
+    '  direction LR',
+    '  namespace c4_scope["Billing &lt;API&gt; &amp; &quot;Core&quot;"] {',
+    '    class c_service["InvoiceService"] {',
+    '      -string currency',
+    '      +total() Money',
+    '    }',
+    '    class c_dao["Repository"] {',
+    '      <<interface>>',
+    '      +store() void',
+    '    }',
+    '    class c_status["InvoiceStatus"] {',
+    '      <<enumeration>>',
+    '      PENDING',
+    '      APPROVED',
+    '    }',
+    '  }',
+    '  c_service ..> c_dao : stores',
+    '  note for c_service "Billing invariant"',
+    '',
+  ].join('\n'));
+  assert.equal(exportMermaid({ ...diagram, elements: [scope], relations: [] }, models),
+    '---\ntitle: "Billing <API> & \\"Core\\""\n---\nclassDiagram\n  direction LR\n');
+}
+
+{
   const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [
