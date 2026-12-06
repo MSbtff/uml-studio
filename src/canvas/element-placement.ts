@@ -415,6 +415,7 @@ function createElementPlacementModule() {
         return;
       }
       const diagram = dg();
+      const deploymentParent = tool === 'c4deploymentnode' && c4Model.deploymentNodeAt(diagram, p);
       const ownedKind = c4Model.diagramScope(diagram.type)?.ownedKind;
       const scope = c4Model.scopeBoundary(diagram);
       const contained = c4Model.scopeContainsKind(diagram.type, tool);
@@ -434,6 +435,7 @@ function createElementPlacementModule() {
       }
       snapshot();
       const e = adoptView(createElement(tool, snap(p.x), snap(p.y)));
+      if (deploymentParent) e.parentId = deploymentParent.id;
       if (boundary) {
         e.parentId = boundary.id;
         if (ownedKind) e.c4OwnerModelId = boundary.modelId;

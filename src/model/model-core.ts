@@ -396,7 +396,7 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
         });
       }
       const scopeId = c4Model.validateDiagram(
-        { id: diagram.id, type: diagram.type, elements, relations },
+        { id: diagram.id, type: diagram.type, c4Environment: diagram.c4Environment, elements, relations },
         view => referencedModel(view, models),
       );
       if (scopeId) {

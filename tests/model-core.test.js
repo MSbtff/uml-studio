@@ -7,7 +7,7 @@ const {
   validateProjectData,
   stringifyProject,
 } = require('../dist/browser/model/model-core.js');
-const { layoutScopedViews, updateScopedDiagramNames } = require('../dist/browser/model/c4-model.js');
+const { layoutDeploymentViews, layoutScopedViews, updateScopedDiagramNames } = require('../dist/browser/model/c4-model.js');
 
 const options = {
   diagramTypes: ['class'],
@@ -204,6 +204,72 @@ const options = {
   assert.equal(restored.diagrams[1].name, 'Accounting · 코드');
   assert.deepEqual(project.diagrams[0].elements[0].operations, ['+ total(): Money']);
   assert.equal(restored.models.service.c4OwnerModelId, undefined);
+}
+
+{
+  const deploymentOptions = {
+    diagramTypes: ['c4container', 'c4deployment'],
+    elementKinds: ['c4system', 'c4container', 'c4deploymentnode', 'note'],
+    relationKinds: ['c4relationship', 'notelink'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      system: { id: 'system', kind: 'c4system', name: 'Orders' },
+      api: { id: 'api', kind: 'c4container', name: 'Orders API', c4ContainerType: 'application', c4OwnerModelId: 'system' },
+      root: { id: 'root', kind: 'c4deploymentnode', name: 'Production VPC' },
+      cluster: { id: 'cluster', kind: 'c4deploymentnode', name: 'API Cluster' },
+      vm: { id: 'vm', kind: 'c4deploymentnode', name: 'Test VM' },
+      link: { id: 'link', kind: 'c4relationship', c4Technology: 'HTTPS' },
+    },
+    diagrams: [{
+      id: 'container', type: 'c4container', elements: [
+        { id: 'boundary', modelId: 'system', c4Boundary: true },
+        { id: 'static-api', modelId: 'api', parentId: 'boundary' },
+      ], relations: [],
+    }, {
+      id: 'prod', type: 'c4deployment', c4Environment: 'production', elements: [
+        { id: 'instance-a', modelId: 'api', parentId: 'cluster' },
+        { id: 'cluster', modelId: 'cluster', parentId: 'root' },
+        { id: 'root', modelId: 'root' },
+        { id: 'instance-b', modelId: 'api', parentId: 'cluster' },
+      ], relations: [{ id: 'rel', modelId: 'link', from: 'instance-a', to: 'instance-b' }],
+    }, {
+      id: 'stage', type: 'c4deployment', c4Environment: 'staging', elements: [
+        { id: 'vm', modelId: 'vm' },
+        { id: 'instance-c', modelId: 'api', parentId: 'vm' },
+      ], relations: [],
+    }],
+  };
+  assert.equal(validateProjectData(project, deploymentOptions), true);
+  for (const [mutate, error] of [
+    [data => { data.diagrams[1].c4Environment = 'qa'; }, /배치 환경/],
+    [data => { delete data.diagrams[1].c4Environment; }, /배치 환경/],
+    [data => { delete data.diagrams[1].elements[0].parentId; }, /배치 뷰/],
+    [data => { data.diagrams[1].elements[3].parentId = 'instance-a'; }, /배치 뷰/],
+    [data => { data.diagrams[1].elements[1].modelId = 'system'; }, /배치 뷰/],
+    [data => { data.diagrams[1].elements[1].c4Boundary = true; }, /배치 뷰/],
+    [data => { data.diagrams[1].elements[2].parentId = 'cluster'; }, /순환/],
+    [data => { data.diagrams[1].relations[0].to = 'root'; }, /배치 관계/],
+    [data => { data.diagrams[1].relations[0].to = 'instance-a'; }, /배치 관계/],
+  ]) {
+    const invalid = structuredClone(project);
+    mutate(invalid);
+    assert.throws(() => validateProjectData(invalid, deploymentOptions), error);
+  }
+
+  hydrateProject(project.diagrams, project.models, () => assert.fail('Deployment must reuse the container model'));
+  const [instance, cluster, root, replica] = project.diagrams[1].elements;
+  [instance, cluster, root, replica].forEach(view => Object.assign(view, { x: 64, y: 64, w: 150, h: 100 }));
+  layoutDeploymentViews(project.diagrams[1]);
+  assert.ok(instance.y >= cluster.y + 64 && cluster.y >= root.y + 64);
+  assert.ok(root.x + root.w > cluster.x + cluster.w && cluster.y + cluster.h > instance.y + instance.h);
+  project.diagrams[0].elements[1].name = 'Orders Service';
+  assert.equal(instance.name, 'Orders Service');
+  assert.equal(project.diagrams[2].elements[1].name, 'Orders Service');
+  const reopened = JSON.parse(stringifyProject(project));
+  assert.equal(validateProjectData(reopened, deploymentOptions), true);
+  assert.equal(reopened.models[reopened.diagrams[2].elements[1].modelId].name, 'Orders Service');
 }
 
 function legacyProject() {

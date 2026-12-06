@@ -373,4 +373,16 @@ assert.throws(() => create({}), /dg/);
   assert.match(rules.relationError('notelink', note, boundary), /코드 요소/);
   assert.match(rules.relationError('notelink', service, repository), /메모 연결/);
 }
+{
+  const { rules } = harness({ id: 'prod', type: 'c4deployment', elements: [], relations: [] });
+  const api = v('api', 'c4container');
+  const replica = v('replica', 'c4container');
+  const node = v('node', 'c4deploymentnode');
+  const note = v('note', 'note');
+  assert.equal(rules.relationError('c4relationship', api, replica), '');
+  assert.equal(rules.relationError('notelink', note, node), '');
+  assert.equal(rules.relationError('notelink', api, note), '');
+  assert.match(rules.relationError('c4relationship', node, api), /컨테이너 인스턴스/);
+  assert.match(rules.relationError('c4relationship', api, api), /컨테이너 인스턴스/);
+}
 console.log('relation rules tests: ok');

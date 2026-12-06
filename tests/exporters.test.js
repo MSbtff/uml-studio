@@ -193,6 +193,47 @@ const relation = (id, kind, from, to, extra) => ({
 }
 
 {
+  const models = {
+    parent: { id: 'parent', kind: 'c4deploymentnode', name: 'Production VPC', c4Technology: 'AWS' },
+    cluster: { id: 'cluster', kind: 'c4deploymentnode', name: 'API Cluster', c4Description: 'Runs replicas' },
+    api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'Node.js' },
+    db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4Technology: 'PostgreSQL', c4ContainerType: 'database' },
+    reads: { id: 'reads', kind: 'c4relationship', name: 'Reads', c4Technology: 'SQL/TLS' },
+  };
+  const diagram = {
+    type: 'c4deployment', c4Environment: 'production',
+    elements: [
+      { id: 'instance-a', modelId: 'api', parentId: 'cluster' },
+      { id: 'parent', modelId: 'parent' },
+      { id: 'cluster', modelId: 'cluster', parentId: 'parent' },
+      { id: 'instance-b', modelId: 'api', parentId: 'cluster' },
+      { id: 'db', modelId: 'db', parentId: 'parent' },
+      element('empty', 'c4deploymentnode', 'Empty host'),
+    ],
+    relations: [{ id: 'rel', modelId: 'reads', from: 'instance-a', to: 'db' }],
+  };
+  assert.equal(exportMermaid(diagram, models), [
+    'C4Deployment',
+    '  title Deployment - Production',
+    '  Deployment_Node(c4_parent, "Production VPC", "AWS", "") {',
+    '    Deployment_Node(c4_cluster, "API Cluster", "", "Runs replicas") {',
+    '      Container(c4_instance_a, "Orders API", "Node.js", "")',
+    '      Container(c4_instance_b, "Orders API", "Node.js", "")',
+    '    }',
+    '    ContainerDb(c4_db, "Orders DB", "PostgreSQL", "")',
+    '  }',
+    '  Deployment_Node(c4_empty, "Empty host", "", "") {',
+    '    UpdateLayoutConfig($c4ShapeInRow="4")',
+    '  }',
+    '  Rel(c4_instance_a, c4_db, "Reads", "SQL/TLS")',
+    '  UpdateRelStyle(c4_instance_a, c4_db, $offsetY="-32")',
+    '',
+  ].join('\n'));
+  assert.equal(exportMermaid({ ...diagram, c4Environment: 'staging', elements: [], relations: [] }, models),
+    'C4Deployment\n  title Deployment - Staging\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
+}
+
+{
   const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [

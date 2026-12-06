@@ -228,14 +228,20 @@ function createElementMeasureModule() {
         case 'c4person':
         case 'c4system':
         case 'c4container':
+        case 'c4deploymentnode':
         case 'c4component': {
           const title = e.name || uiLabel('(unnamed)', '(이름 없음)');
           const titleWidth = tw(title, FONT13B) + 32;
+          if (e.kind === 'c4deploymentnode') {
+            const subtitle = e.c4Technology || uiLabel('Deployment Node', '배치 노드');
+            return { title, subtitle, minW: snapUp(Math.max(280, titleWidth, tw(subtitle, FONT12) + 32)), minH: 144 };
+          }
           if (e.c4Boundary) return { title, minW: snapUp(Math.max(280, titleWidth)), minH: 144 };
           const typeLabel = {
             c4person: uiLabel('Person', '사용자'),
             c4system: uiLabel('Software System', '소프트웨어 시스템'),
-            c4container: uiLabel('Container', '컨테이너'),
+            c4container: dg().type === 'c4deployment'
+              ? uiLabel('Container Instance', '컨테이너 인스턴스') : uiLabel('Container', '컨테이너'),
             c4component: uiLabel('Component', '컴포넌트'),
           }[e.kind];
           const detail = e.kind === 'c4container'

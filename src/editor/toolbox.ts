@@ -23,6 +23,7 @@ function createToolboxModule() {
       c4system: `<rect x="3" y="4" width="14" height="12" rx="2" ${s}/><path d="M6 8h8m-8 4h5" ${s}/>`,
       c4container: `<rect x="3" y="4" width="14" height="12" rx="2" ${s}/><path d="M7 7h6v6H7z" ${s}/>`,
       c4component: `<rect x="4" y="4" width="13" height="12" rx="2" ${s}/><path d="M3 8h4m-4 4h4" ${s}/>`,
+      c4deploymentnode: `<rect x="2" y="3" width="16" height="14" rx="2" ${s}/><path d="M2 7h16M6 11h8" ${s}/>`,
       c4relationship: `<path d="M3 10h14" ${s} stroke-dasharray="3 2"/><path d="m13 6 4 4-4 4" ${s}/>`,
       object: `<rect x="3" y="3" width="14" height="14" ${s} fill="#f8f0fb"/><line x1="3" y1="8" x2="17" y2="8" ${s}/><line x1="5" y1="5.5" x2="15" y2="5.5" ${s}/>` ,
       artifactinstance: `<path d="M5 3 L13 3 L16 6 L16 17 L5 17 Z" ${s} fill="#f5f1fb"/><path d="M13 3 L13 6 L16 6" ${s}/><line x1="7" y1="12" x2="14" y2="12" ${s}/>` ,

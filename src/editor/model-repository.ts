@@ -108,7 +108,7 @@ function createModelRepositoryModule() {
       activate: (options: { overlay: HTMLElement; dialog: HTMLElement; initialFocus: HTMLElement }) => RepositoryModal;
       closeOverlay: (overlay: HTMLElement, options: { restoreFocus: boolean }) => boolean;
     };
-    state: { zoom: number; models: DiagramModels; diagrams: EditorDiagram[] };
+    state: { zoom: number; models: DiagramModels; diagrams: EditorDiagram[]; selectedId?: string | null };
     wrap: HTMLElement;
   }
 
@@ -169,7 +169,9 @@ function createModelRepositoryModule() {
     }
 
     function canPlaceModel(model: DiagramModel) {
-      return canPlaceKind(model.kind) && c4Model.canPlaceScopedModel(dg(), model);
+      const diagram = dg();
+      return canPlaceKind(model.kind) && c4Model.canPlaceScopedModel(diagram, model)
+        && (diagram.type !== 'c4deployment' || model.kind !== 'c4container' || !!c4Model.deploymentTarget(diagram, state.selectedId));
     }
 
     function viewportCentre() {
@@ -189,14 +191,18 @@ function createModelRepositoryModule() {
         && (model.kind === 'c4container' || model.kind === 'c4person' || model.kind === 'c4system');
       const contained = boundary && c4Model.scopeContainsKind(diagram.type, model.kind);
       const code = diagram.type === 'c4code' && contained;
-      if (!bounds && (outside || code)) {
+      const deploymentNode = diagram.type === 'c4deployment' && model.kind === 'c4container'
+        ? c4Model.deploymentTarget(diagram, state.selectedId) : undefined;
+      const inside = deploymentNode || (code ? boundary : undefined);
+      if (!bounds && (outside || inside)) {
         const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
-        if (code) {
-          const left = snapUp(boundary.x + C4_VIEW_GAP);
-          const top = snapUp(boundary.y + 64);
-          const right = Math.min(CANVAS_W, Math.max(boundary.x + boundary.w, left + minW + C4_VIEW_GAP));
-          bounds = findC4ViewBounds(minW, minH, diagram.elements.filter(view => view !== boundary), left, top, right);
-        } else {
+        if (inside) {
+          const left = snapUp(inside.x + C4_VIEW_GAP);
+          const top = snapUp(inside.y + 64);
+          const right = Math.min(CANVAS_W, Math.max(inside.x + inside.w, left + minW + C4_VIEW_GAP));
+          const occupied = diagram.elements.filter(view => deploymentNode ? view.parentId === deploymentNode.id : view !== inside);
+          bounds = findC4ViewBounds(minW, minH, occupied, left, top, right);
+        } else if (outside) {
           bounds = findContextViewBounds(minW, minH, boundary, diagram.elements);
         }
         if (!bounds) return null;
@@ -211,6 +217,7 @@ function createModelRepositoryModule() {
         y: Math.max(DEFAULT_VIEW_SIZE.margin, y),
         w: bounds?.w ?? 0, h: bounds?.h ?? 0, fill: FILL_DEFAULT,
       };
+      if (deploymentNode) view.parentId = deploymentNode.id;
       if (contained) {
         view.parentId = boundary.id;
         if (!code) {
@@ -311,6 +318,10 @@ function createModelRepositoryModule() {
 
     function hintText() {
       const type = dg().type;
+      if (type === 'c4deployment') {
+        return uiText('Select a deployment node, then add instances of existing C4 containers.',
+          '배치 노드를 선택한 뒤 기존 C4 컨테이너의 인스턴스를 추가하세요.');
+      }
       if (type === 'informationflow') {
         return uiText(
           'Use Add View to place a class, component, or actor as the sender or receiver of an information flow.',
@@ -357,14 +368,16 @@ function createModelRepositoryModule() {
       meta.textContent = uiLabel('{0} · {1} · {2} view{3}', '{0} · {1} · 뷰 {2}개', displayLabel(KIND_META[model.kind]), model.id, count, count === 1 ? '' : 's');
       info.append(name, meta);
       const action = document.createElement('button'); action.className = 'model-repository-action';
-      const existing = dg().elements.find(v => v.modelId === model.id);
-      if (existing) {
+      const diagram = dg();
+      const isInstance = diagram.type === 'c4deployment' && model.kind === 'c4container';
+      const existing = diagram.elements.find(v => v.modelId === model.id);
+      if (existing && !isInstance) {
         action.textContent = uiLabel('Select', '선택');
         action.addEventListener('click', () => {
           setSelection([existing.id]); modal.close(); render(); renderProps();
         });
       } else if (canPlaceModel(model)) {
-        action.textContent = uiLabel('Add View', '뷰 추가');
+        action.textContent = isInstance ? uiLabel('Add Instance', '인스턴스 추가') : uiLabel('Add View', '뷰 추가');
         action.addEventListener('click', () => addView(model.id, modal));
       } else {
         action.textContent = uiLabel('Not compatible', '이 다이어그램에서 사용할 수 없음'); action.disabled = true;

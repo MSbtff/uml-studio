@@ -582,4 +582,24 @@ DERIVED_VIEW_KINDS.concat(['timingstate']).forEach(kind => {
   });
   assert.deepEqual(placed, [[128, 128], [352, 128], [128, 256]]);
 }
+{
+  const node = { id: 'prod', kind: 'c4deploymentnode', x: 64, y: 64, w: 600, h: 320 };
+  const models = {
+    api: { id: 'api', kind: 'c4container', name: 'Orders API' },
+    database: { id: 'database', kind: 'c4container', name: 'Orders DB' },
+  };
+  const diagram = { id: 'prod', type: 'c4deployment', c4Environment: 'production', elements: [node], relations: [] };
+  const { repo, state } = harness({ diagram, models });
+  assert.equal(repo.createViewForModel('api'), null);
+  state.selectedId = node.id;
+  const first = repo.createViewForModel('api');
+  diagram.elements.push({ ...first, kind: 'c4container' });
+  state.selectedId = first.id;
+  const second = repo.createViewForModel('api');
+  assert.equal(first.modelId, second.modelId);
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.parentId, node.id);
+  assert.equal(second.parentId, node.id);
+  assert.ok(first.x + first.w < second.x);
+}
 console.log('model repository tests: ok');
