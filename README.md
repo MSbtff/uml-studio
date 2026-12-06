@@ -99,6 +99,14 @@ Select a node and choose **Add Container Instance**, then select a container fro
 
 Project JSON and autosave preserve the environment, node hierarchy, and references to the shared containers. The **Mermaid** button exports the active environment as `C4Deployment`, including nodes, application or database instances, and relationship protocols.
 
+### C4 dynamic diagrams
+
+Add a **C4 Dynamic** diagram for each scenario and double-click the tab to name it. Choose **Add Participants** or **Models → Add View** to place existing people, software systems, containers, and components. Their names and properties stay in sync with the other views of each model.
+
+Use **Interaction** to connect participants in execution order. Select an interaction to edit its name, protocol, or **Step** in Properties. Moving or deleting a step renumbers the sequence. Project JSON and autosave preserve the participants and the order of the steps in each scenario.
+
+**Mermaid** exports the active scenario as `C4Dynamic`. Repeated interactions in the same direction use additional aliases for the same participant so Mermaid renders every numbered arrow. The export substitutes full-width characters for `#`, `;`, `<`, and `>` in the scenario title for compatibility with Mermaid syntax. Choose **SVG** to retain the canvas layout.
+
 ## Import and export SQL DDL
 
 Choose **Import DDL** to preview a `.sql` file and add it to the current project as a new ER diagram. The preview lists tables, columns, foreign-key links, `CHECK` constraints, indexes, and any import warnings. From an ER diagram, choose **DDL** to export `CREATE TABLE` statements for PostgreSQL, MySQL, or SQLite.

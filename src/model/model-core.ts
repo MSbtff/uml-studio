@@ -265,6 +265,7 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
     let viewCount = 0;
     const diagramIds = new Set<string>();
     const c4DiagramScopes = new Set<string>();
+    const c4InteractionModels = new Set<string>();
     const diagramById = new Map<string, ValidatedDiagram>();
     diagrams.forEach((diagram, index) => {
       if (!isObject(diagram)) throw new Error(uiText('Invalid data for diagram {0}.', '다이어그램 {0} 데이터가 올바르지 않습니다.', index + 1));
@@ -354,6 +355,13 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
           '관계 모델을 찾을 수 없습니다: {0}',
           view.modelId,
         ));
+        if (kind === 'c4interaction') {
+          const modelId = view.modelId;
+          if (diagram.type !== 'c4dynamic' || typeof modelId !== 'string' || c4InteractionModels.has(modelId)) {
+            throw new Error(uiText('Invalid C4 Dynamic interaction model: {0}', 'C4 Dynamic 상호작용 모델이 올바르지 않습니다: {0}', view.id));
+          }
+          c4InteractionModels.add(modelId);
+        }
         const routeKind = modelKindOf(view, models);
         if (view.routeMode !== undefined && !matchesOneOf(view.routeMode, ['auto', 'manual'])) {
           throw new Error(uiText('Invalid relationship routing mode: {0}', '관계 라우팅 모드가 올바르지 않습니다: {0}', view.id));

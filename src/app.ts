@@ -44,6 +44,7 @@ const {
   selfTransitionGeometry,
 } = UMLCanvasGeometry;
 const { hydrateView, hydrateProject } = UMLModelCore;
+const c4Model = globalThis.UMLC4Model;
 const {
   polylineMidpoint,
   polylineJumpPath,
@@ -332,7 +333,7 @@ function syncRelationModel(r: DiagramRelation, diagram = activeDiagram()) {
 }
 function syncReconnectedRelationModel(relation: DiagramRelation) {
   const model = relation.modelId ? state.models[relation.modelId] : undefined;
-  if (model?.kind === 'c4relationship' && state.diagrams.some(diagram =>
+  if ((model?.kind === 'c4relationship' || model?.kind === 'c4interaction') && state.diagrams.some(diagram =>
     diagram.relations.some(view => view !== relation && view.modelId === model.id))) {
     const id = modelUid();
     state.models[id] = { ...model, id };
@@ -508,6 +509,22 @@ function setErdMode(mode: string) {
 
 function relEndpoints(r: DiagramRelation) {
   const a = byId(r.from), b = byId(r.to);
+  if (a && b && r.kind === 'c4interaction') {
+    const parallels = c4Model.dynamicInteractions(dg()).filter(relation =>
+      (relation.from === r.from && relation.to === r.to) || (relation.from === r.to && relation.to === r.from));
+    if (parallels.length > 1) {
+      const lane = 0.15 + 0.7 * (parallels.indexOf(r) + 1) / (parallels.length + 1);
+      const dx = b.x + b.w / 2 - a.x - a.w / 2;
+      const dy = b.y + b.h / 2 - a.y - a.h / 2;
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      const side = Number(horizontal ? dx >= 0 : dy >= 0);
+      return computeRelationEndpoints({
+        kind: r.kind,
+        srcAnchor: r.srcAnchor ?? (horizontal ? { fx: side, fy: lane } : { fx: lane, fy: side }),
+        dstAnchor: r.dstAnchor ?? (horizontal ? { fx: 1 - side, fy: lane } : { fx: lane, fy: 1 - side }),
+      }, a, b);
+    }
+  }
   return computeRelationEndpoints(r, a, b);
 }
 
@@ -600,8 +617,9 @@ function drawElement(parent: SVGElement, element: DiagramElement) {
 }
 
 function relLabel(r: DiagramRelation) {
-  if (r.kind === 'c4relationship') {
-    return [r.name, r.c4Technology && `[${r.c4Technology}]`].filter(Boolean).join(' ');
+  if (r.kind === 'c4relationship' || r.kind === 'c4interaction') {
+    const step = r.kind === 'c4interaction' ? `${c4Model.dynamicInteractions(dg()).indexOf(r) + 1}.` : '';
+    return [step, r.name, r.c4Technology && `[${r.c4Technology}]`].filter(Boolean).join(' ');
   }
   if (r.kind === 'transition') {
     const trigger = String(r.trigger || '').trim();

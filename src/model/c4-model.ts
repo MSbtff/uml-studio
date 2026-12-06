@@ -46,7 +46,7 @@ function createC4Model() {
   }
 
   function isC4Diagram(type: string) {
-    return type === 'c4context' || type === 'c4deployment' || !!diagramScope(type);
+    return type === 'c4context' || type === 'c4deployment' || type === 'c4dynamic' || !!diagramScope(type);
   }
 
   function scopeBoundary<View extends { c4Boundary?: boolean }>(diagram: { type: string; elements: View[] }) {
@@ -56,6 +56,7 @@ function createC4Model() {
   function canPlaceScopedModel(diagram: EditorDiagram, model: DiagramModel) {
     if (diagram.type === 'c4code') return !scopeContainsKind(diagram.type, model.kind) || !!scopeBoundary(diagram);
     if (diagram.type === 'c4deployment') return model.kind === 'c4container' || model.kind === 'note';
+    if (diagram.type === 'c4dynamic') return isParticipantKind(model.kind) || model.kind === 'note';
     if (model.kind !== 'c4container' && model.kind !== 'c4component') return true;
     const boundary = scopeBoundary(diagram);
     if (!boundary?.modelId || model.id === boundary.modelId) return false;
@@ -156,8 +157,22 @@ function createC4Model() {
     return (from === 'note' && noteTargets.includes(to)) || (to === 'note' && noteTargets.includes(from));
   }
 
+  function isParticipantKind(kind: unknown) {
+    return kind === 'c4person' || kind === 'c4system' || kind === 'c4container' || kind === 'c4component';
+  }
+
   function isRelationshipEndpoint(kind: unknown, view: { c4Boundary?: unknown } | null | undefined) {
-    return !!view && !view.c4Boundary && (kind === 'c4person' || kind === 'c4system' || kind === 'c4container' || kind === 'c4component');
+    return !!view && !view.c4Boundary && isParticipantKind(kind);
+  }
+
+  function isDynamicRelationship(kind: unknown, from: unknown, to: unknown) {
+    if (kind === 'c4interaction') return isParticipantKind(from) && isParticipantKind(to);
+    return kind === 'notelink' && ((from === 'note' && (to === 'note' || isParticipantKind(to)))
+      || (to === 'note' && isParticipantKind(from)));
+  }
+
+  function dynamicInteractions(diagram: EditorDiagram) {
+    return diagram.relations.filter(relation => relation.kind === 'c4interaction');
   }
 
   type C4DiagramData = { id: string; type: string; c4Environment?: unknown; elements: JsonRecord[]; relations: JsonRecord[] };
@@ -212,8 +227,30 @@ function createC4Model() {
     }
   }
 
+  function validateDynamicDiagram(diagram: C4DiagramData, modelFor: ModelFor) {
+    const kinds = new Map<unknown, unknown>();
+    const participants = new Set<unknown>();
+    for (const view of diagram.elements) {
+      const kind = modelFor(view)?.kind;
+      const participant = isParticipantKind(kind);
+      if (view.parentId || view.c4Boundary || view.c4ContextFocus
+        || (participant ? participants.has(view.modelId) : kind !== 'note')) {
+        throw new Error(uiText('Invalid C4 Dynamic view: {0}', 'C4 Dynamic 뷰가 올바르지 않습니다: {0}', view.id));
+      }
+      if (participant) participants.add(view.modelId);
+      kinds.set(view.id, kind);
+    }
+    for (const relation of diagram.relations) {
+      if (relation.from === relation.to
+        || !isDynamicRelationship(modelFor(relation)?.kind, kinds.get(relation.from), kinds.get(relation.to))) {
+        throw new Error(uiText('Invalid C4 Dynamic interaction: {0}', 'C4 Dynamic 상호작용이 올바르지 않습니다: {0}', relation.id));
+      }
+    }
+  }
+
   function validateDiagram(diagram: C4DiagramData, modelFor: ModelFor) {
     if (diagram.type === 'c4deployment') return validateDeploymentDiagram(diagram, modelFor);
+    if (diagram.type === 'c4dynamic') return validateDynamicDiagram(diagram, modelFor);
     if (diagram.type === 'c4code') return validateCodeDiagram(diagram, modelFor);
     if (!isC4Diagram(diagram.type)) return;
     const scope = diagramScope(diagram.type);
@@ -271,6 +308,7 @@ function createC4Model() {
   return {
     diagramScope, scopeContainsKind, isC4Diagram, scopeBoundary, boundaryLabel, canPlaceScopedModel, contextSystem,
     deploymentEnvironmentLabel, deploymentTarget, deploymentNodeAt, updateScopedDiagramNames, layoutScopedViews,
-    layoutDeploymentViews, isRelationshipEndpoint, isCodeRelationship, isDeploymentRelationship, validateDiagram,
+    layoutDeploymentViews, isParticipantKind, isRelationshipEndpoint, isCodeRelationship, isDeploymentRelationship,
+    isDynamicRelationship, dynamicInteractions, validateDiagram,
   };
 }

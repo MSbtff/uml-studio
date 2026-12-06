@@ -250,12 +250,13 @@ test('C4 adds shared context views in one undoable batch and reopens them from J
   await clickCanvasElement(page, person);
   await clickCanvasElement(page, system);
 
-  await clickCanvasElement(page, system);
+  const canvas = page.locator('#canvas');
+  await expect(canvas.locator('g[data-rel]')).toHaveCount(1);
+  await system.click();
   await page.getByRole('button', { name: 'Open Container Diagram' }).click();
   await createCanvasElement(page, 'Container', { x: 240, y: 180 });
   await renameSelectedElement(page, 'Billing API');
 
-  const canvas = page.locator('#canvas');
   const views = canvas.locator('g[data-element-family="c4"]');
   const addContextViews = page.getByRole('button', { name: 'Add Context Views' });
   await canvas.click({ position: { x: 260, y: 96 } });
@@ -748,4 +749,132 @@ test('C4 Deployment keeps environments and instances linked to L2 through JSON a
   await expect(instances('Orders Service')).toHaveCount(1);
   await page.getByRole('tab', { name: 'C4 Deployment 2 · Staging', exact: true }).click();
   await expect(instances('Orders Service')).toHaveCount(1);
+});
+
+test('C4 Dynamic shares participants and preserves independent scenario steps through JSON and Mermaid export', async ({
+  studioPage: page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const relation = (label) => canvas.locator('g[data-rel]').filter({ hasText: label });
+  const participant = (name) =>
+    canvas.locator('g[data-element-family="c4"]').filter({ has: page.getByText(name, { exact: true }) });
+  const name = props.getByLabel('Name', { exact: true });
+  const models = page.getByRole('button', { name: 'Models', exact: true });
+  const step = props.getByLabel('Step', { exact: true });
+  const renameTab = async (scenario) => {
+    await page.locator('#tabs .tab.active').press('F2');
+    const input = page.locator('#tabs input.tab-rename');
+    await input.fill(scenario);
+    await input.press('Enter');
+  };
+  const openScenario = (scenario) => page.getByRole('tab', { name: scenario, exact: true }).click();
+
+  await addDiagram(page, 'C4 System Context');
+  await createCanvasElement(page, 'Person', { x: 24, y: 162 });
+  await renameSelectedElement(page, 'Buyer');
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'Order Platform');
+  await props.getByRole('button', { name: 'Open Container Diagram', exact: true }).click();
+  await createCanvasElement(page, 'Container', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Orders API');
+  await props.getByLabel('Technology', { exact: true }).fill('Node.js');
+  await props.getByLabel('Description', { exact: true }).fill('Receives orders');
+  await createCanvasElement(page, 'Container', { x: 515, y: 180 });
+  await renameSelectedElement(page, 'Orders DB');
+  await props.getByLabel('Container Type', { exact: true }).selectOption('database');
+  await props.getByLabel('Technology', { exact: true }).fill('PostgreSQL');
+
+  await addDiagram(page, 'C4 Dynamic');
+  await renameTab('Checkout');
+  for (const [index, model] of ['Buyer', 'Orders API', 'Orders DB'].entries()) {
+    await (index === 0 ? props.getByRole('button', { name: 'Add Participants', exact: true }) : models).click();
+    await page.getByRole('button', { name: `Add View ${model}`, exact: true }).click();
+    await expect(participant(model)).toHaveCount(1);
+  }
+
+  for (const [from, to, label, protocol] of [
+    ['Buyer', 'Orders API', 'Submit order', 'HTTPS'],
+    ['Orders API', 'Orders DB', 'Look up order', 'SQL/TLS'],
+    ['Buyer', 'Orders API', 'Retry order', 'HTTPS'],
+  ]) {
+    await clickTool(page, 'Interaction');
+    await clickCanvasElement(page, participant(from));
+    await clickCanvasElement(page, participant(to));
+    await name.fill(label);
+    await props.getByLabel('Technology / Protocol', { exact: true }).fill(protocol);
+  }
+  await expect(step).toHaveValue('3');
+  await step.fill('2');
+  await step.press('Tab');
+  await expect(relation('Retry order')).toContainText('2. Retry order [HTTPS]');
+  await expect(relation('Look up order')).toContainText('3. Look up order [SQL/TLS]');
+  expect(await relation('Submit order').locator('line').first().getAttribute('y1')).not.toBe(
+    await relation('Retry order').locator('line').first().getAttribute('y1'),
+  );
+
+  await clickCanvasElement(page, participant('Buyer'));
+  await page.keyboard.down('Shift');
+  await clickCanvasElement(page, participant('Orders API'));
+  await clickCanvasElement(page, participant('Orders DB'));
+  await page.keyboard.up('Shift');
+  await page.locator('#toolbar [data-cmd="copy"]').click();
+  await page.locator('#tabs .tab-add').click();
+  await page.locator('#tab-menu').getByText('C4 Dynamic', { exact: true }).click();
+  await renameTab('Refund');
+  await page.locator('#toolbar [data-cmd="paste"]').click();
+  await expect(canvas.locator('g[data-rel]')).toHaveCount(3);
+  await clickCanvasElement(page, relation('Retry order').getByText('2. Retry order [HTTPS]', { exact: true }));
+  await name.fill('Request refund');
+  await clickCanvasElement(page, relation('Submit order').getByText('1. Submit order [HTTPS]', { exact: true }));
+  await page.locator('#toolbar [data-cmd="delete"]').click();
+  await expect(relation('Request refund')).toContainText('1. Request refund [HTTPS]');
+  await expect(relation('Look up order')).toContainText('2. Look up order [SQL/TLS]');
+
+  await openScenario('Order Platform · Containers');
+  await clickCanvasElement(page, participant('Orders API'));
+  await renameSelectedElement(page, 'Orders Service');
+  await openScenario('Checkout');
+  await expect(participant('Orders Service')).toHaveCount(1);
+  await expect(relation('Retry order')).toContainText('2. Retry order [HTTPS]');
+  const mermaid = await downloadFromToolbar(page, 'exportmermaid');
+  expect(mermaid.text).toMatch(/^C4Dynamic\n  title Checkout\n/);
+  expect(mermaid.text.match(/Container\(\w+, "Orders Service", "Node.js", "Receives orders"\)/g)).toHaveLength(1);
+  expect(mermaid.text).toMatch(/RelIndex\(1, c4_\w+, c4_\w+, "Submit order", "HTTPS"\)/);
+  expect(mermaid.text).toMatch(/RelIndex\(2, step_2_source, c4_\w+, "Retry order", "HTTPS"\)/);
+  expect(mermaid.text).toMatch(/RelIndex\(3, c4_\w+, c4_\w+, "Look up order", "SQL\/TLS"\)/);
+  await testInfo.attach('c4-dynamic.mmd', { body: mermaid.text, contentType: 'text/plain' });
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const saved = JSON.parse(backup.text);
+  const [checkout, refund] = saved.diagrams.filter((diagram) => diagram.type === 'c4dynamic');
+  expect(checkout.elements.map((view) => view.modelId)).toEqual(refund.elements.map((view) => view.modelId));
+  expect(checkout.elements.map((view) => saved.models[view.modelId].name)).toEqual([
+    'Buyer',
+    'Orders Service',
+    'Orders DB',
+  ]);
+  expect(checkout.relations.map((view) => saved.models[view.modelId].name)).toEqual([
+    'Submit order',
+    'Retry order',
+    'Look up order',
+  ]);
+  expect(refund.relations.map((view) => saved.models[view.modelId].name)).toEqual(['Request refund', 'Look up order']);
+  expect(checkout.relations.some((view) => refund.relations.some((copy) => copy.modelId === view.modelId))).toBe(false);
+
+  await waitForStoredProject(page, (data) =>
+    data.diagrams.some((diagram) => diagram.id === refund.id && diagram.relations.length === 2),
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#tabs .tab.active .tab-name')).toHaveText('Checkout');
+  await expect(relation('Look up order')).toContainText('3. Look up order [SQL/TLS]');
+  await reopenBackup(page, backup, 'Checkout');
+  expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
+  const svg = await inspectSvg(page, (await downloadFromToolbar(page, 'exportsvg')).text);
+  expect(svg.labels).toEqual(expect.arrayContaining(['1. Submit order [HTTPS]', '2. Retry order [HTTPS]']));
+  await openScenario('Refund');
+  await expect(participant('Orders Service')).toHaveCount(1);
+  await expect(relation('Request refund')).toContainText('1. Request refund [HTTPS]');
 });

@@ -235,6 +235,39 @@ const relation = (id, kind, from, to, extra) => ({
 
 {
   const diagram = {
+    type: 'c4dynamic', name: 'Order #42; <checkout>',
+    elements: [
+      element('buyer', 'c4person', 'Buyer'),
+      element('orders', 'c4system', 'Orders', { c4Description: 'Accepts orders' }),
+      element('processor', 'c4component', 'Processor', { c4Technology: 'TypeScript' }),
+      element('note', 'note', 'Omitted'),
+    ],
+    relations: [
+      relation('submit', 'c4interaction', 'buyer', 'orders', { name: 'Submit', c4Technology: 'HTTPS' }),
+      relation('note-link', 'notelink', 'note', 'orders'),
+      relation('retry', 'c4interaction', 'buyer', 'orders', { name: 'Retry' }),
+      relation('process', 'c4interaction', 'orders', 'processor', { name: 'Process' }),
+      relation('reply', 'c4interaction', 'orders', 'buyer', { name: 'Reply' }),
+    ],
+  };
+  const output = exportMermaid(diagram, {});
+  assert.match(output, /^C4Dynamic\n  title Order ＃42； ＜checkout＞\n/);
+  assert.match(output, /System\(c4_orders, "Orders", "Accepts orders"\)/);
+  assert.match(output, /Component\(c4_processor, "Processor", "TypeScript", ""\)/);
+  assert.match(output, /Person\(step_2_source, "Buyer", ""\)/);
+  assert.deepEqual(output.split('\n').filter(line => line.trimStart().startsWith('RelIndex')), [
+    '  RelIndex(1, c4_buyer, c4_orders, "Submit", "HTTPS")',
+    '  RelIndex(2, step_2_source, c4_orders, "Retry", "")',
+    '  RelIndex(3, c4_orders, c4_processor, "Process", "")',
+    '  RelIndex(4, c4_orders, c4_buyer, "Reply", "")',
+  ]);
+  assert.doesNotMatch(output, /Omitted/);
+  assert.equal(exportMermaid({ type: 'c4dynamic', elements: [], relations: [] }, {}),
+    'C4Dynamic\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
+}
+
+{
+  const diagram = {
     id: 'class-diagram', type: 'class', name: 'Domain Model',
     elements: [
       element('shape', 'class', 'Shape', { attributes: ['+ color: Color'], operations: ['+ draw(): void'] }),

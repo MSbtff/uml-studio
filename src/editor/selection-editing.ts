@@ -251,12 +251,19 @@ function createSelectionEditingModule() {
       const boundary = c4Model.scopeBoundary(d);
       const ownedKind = c4Model.diagramScope(d.type)?.ownedKind;
       const deployment = d.type === 'c4deployment';
+      const dynamic = d.type === 'c4dynamic';
       const deploymentTarget = c4Model.deploymentTarget(d, state.selectedId)?.id;
       const copiedNodeIds = new Set(src.elements.filter(view => kindOf(view) === 'c4deploymentnode').map(view => view.id));
       const sameProject = currentClipboard.sourceRepository === state.models;
+      const placedModels = new Set(d.elements.map(view => view.modelId));
       const usable = src.elements.filter(view => {
         const kind = kindOf(view);
         if (view.c4Boundary || !diagramAllowsElementKind(d.type, kind)) return false;
+        if (dynamic && c4Model.isParticipantKind(kind)) {
+          if (!sameProject || !view.modelId || !state.models[view.modelId] || placedModels.has(view.modelId)) return false;
+          placedModels.add(view.modelId);
+          return true;
+        }
         if (c4Model.scopeContainsKind(d.type, kind)) return !!boundary;
         if (kind !== 'c4container') return true;
         const model = view.modelId && state.models[view.modelId];
@@ -278,8 +285,10 @@ function createSelectionEditingModule() {
         const changesC4Owner = source.kind === ownedKind && source.c4OwnerModelId !== boundary?.modelId;
         const sharedC4Container = (d.type === 'c4component' || deployment) && source.kind === 'c4container';
         const sharedCodeClassifier = d.type === 'c4code' && c4Model.scopeContainsKind(d.type, source.kind);
-        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system' || sharedC4Container || sharedCodeClassifier;
-        if (sameProject && state.models[oldId] && reuseModel && !changesC4Owner) return oldId;
+        const sharedParticipant = dynamic && c4Model.isParticipantKind(source.kind);
+        const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system'
+          || sharedC4Container || sharedCodeClassifier || sharedParticipant;
+        if (sameProject && state.models[oldId] && reuseModel && !changesC4Owner && source.kind !== 'c4interaction') return oldId;
         if (!modelIdMap[oldId]) {
           const nextId = modelUid();
           modelIdMap[oldId] = nextId;
@@ -323,7 +332,7 @@ function createSelectionEditingModule() {
         const pasted = newEls[index];
         delete pasted.c4ContextFocus;
         if (c4Model.scopeContainsKind(d.type, pasted.kind)) pasted.parentId = boundary?.id;
-        else if (source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
+        else if (!dynamic && source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
         else if (deployment && pasted.kind === 'c4container') pasted.parentId = deploymentTarget;
         else delete pasted.parentId;
         if (d.type === 'c4component' && boundary
@@ -341,6 +350,8 @@ function createSelectionEditingModule() {
         const from = kinds.get(relation.from);
         const to = kinds.get(relation.to);
         if (deployment) return relation.from !== relation.to && c4Model.isDeploymentRelationship(kind, from, to);
+        if (dynamic) return relation.from !== relation.to && c4Model.isDynamicRelationship(kind, from, to);
+        if (kind === 'c4interaction') return false;
         return d.type !== 'c4code' || c4Model.isCodeRelationship(kind, from, to);
       });
       const newRels = sourceRelations.map(r => {

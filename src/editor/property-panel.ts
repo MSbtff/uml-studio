@@ -1567,9 +1567,35 @@ function createPropertyPanelModule() {
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
-        if (r.kind === 'c4relationship' && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment')) {
+        if (r.kind === 'c4interaction' || (r.kind === 'c4relationship'
+          && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment'))) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => { r.c4Technology = value; })));
+        }
+        if (r.kind === 'c4interaction') {
+          const diagram = dg();
+          const interactions = c4Model.dynamicInteractions(diagram);
+          const index = interactions.indexOf(r);
+          const step = document.createElement('input');
+          step.type = 'number';
+          step.min = '1';
+          step.max = String(interactions.length);
+          step.value = String(index + 1);
+          step.addEventListener('change', () => {
+            const next = step.valueAsNumber - 1;
+            if (!Number.isInteger(next) || next < 0 || next >= interactions.length || next === index) {
+              step.value = String(index + 1);
+              return;
+            }
+            snapshot();
+            interactions.splice(index, 1);
+            interactions.splice(next, 0, r);
+            let interactionIndex = 0;
+            diagram.relations = diagram.relations.map(relation => relation.kind === 'c4interaction'
+              ? interactions[interactionIndex++] : relation);
+            render(); renderProps();
+          });
+          box.appendChild(propRow(uiLabel('Step', '순서'), step));
         }
         if (r.kind === 'extension') {
           const required = document.createElement('label');
@@ -1835,7 +1861,7 @@ function createPropertyPanelModule() {
           relationEndPropertySection(box, r, 'target');
         } else if (!isInteractionMsg(r.kind) && r.kind !== 'notelink' && r.kind !== 'transition'
           && r.kind !== 'timingmessage' && r.kind !== 'informationflow'
-          && r.kind !== 'bindingconnector' && r.kind !== 'c4relationship'
+          && r.kind !== 'bindingconnector' && r.kind !== 'c4relationship' && r.kind !== 'c4interaction'
           && !REQUIREMENT_RELATION_KINDS.has(r.kind)) {
           box.appendChild(propRow(uiLabel('Source label (multiplicity)', '출발 라벨 (다중성)'), textInput(r.sourceLabel, v => r.sourceLabel = v), uiText(
             'Examples: 1, 0..*, owner',
@@ -1902,6 +1928,9 @@ function createPropertyPanelModule() {
         }
       }
       if (diagram.type === 'c4deployment') renderDeploymentEnvironment(box, diagram);
+      if (diagram.type === 'c4dynamic' && !state.selectedId && !state.selection?.length) {
+        c4Action(box, uiLabel('Add Participants', '참여자 추가'), openModelRepository);
+      }
       restorePropertyFocus(box, captured);
       return box;
     }
