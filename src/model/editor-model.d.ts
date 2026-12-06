@@ -118,8 +118,11 @@ interface DiagramRelation extends DiagramLink, ModelFields {
   jumpStyle?: string;
 }
 
+type C4Environment = 'production' | 'staging';
+
 interface EditorDiagram {
   c4AutoName?: boolean;
+  c4Environment?: C4Environment;
   erdMode?: string;
   seqNumbers?: boolean;
   id: string;

@@ -803,4 +803,41 @@ assert.throws(() => create({}), /adoptView/);
   assert.ok(models['model-service']);
 }
 
+{
+  const { diagramAllowsElementKind } = require('../dist/browser/model/diagram-registry.js');
+  const nodes = {
+    'model-app': { id: 'model-app', kind: 'c4container', name: 'Orders' },
+    'model-node': { id: 'model-node', kind: 'c4deploymentnode', name: 'VM' },
+  };
+  const l2 = { id: 'l2', type: 'c4container', elements: [view('app', 'c4container')], relations: [] };
+  const host = view('node', 'c4deploymentnode');
+  const prod = { id: 'prod', type: 'c4deployment', c4Environment: 'production', elements: [host], relations: [] };
+  const staging = { id: 'stage', type: 'c4deployment', c4Environment: 'staging', elements: [], relations: [] };
+  const h = harness({ diagram: l2, extraDiagrams: [prod, staging], models: nodes, deps: { diagramAllowsElementKind } });
+  h.deps.setSelection(['app']);
+  h.editing.copySelection();
+  h.state.activeId = prod.id;
+  h.deps.setSelection([]);
+  h.editing.pasteClipboard();
+  assert.deepEqual(prod.elements, [host]);
+  h.deps.setSelection([host.id]);
+  h.editing.pasteClipboard();
+  const instance = prod.elements.at(-1);
+  assert.equal(instance.parentId, host.id);
+  assert.equal(instance.modelId, 'model-app');
+  h.editing.duplicateSelection();
+  assert.equal(prod.elements.at(-1).parentId, host.id);
+  assert.equal(prod.elements.at(-1).modelId, 'model-app');
+
+  h.deps.setSelection([host.id]);
+  h.editing.copySelection();
+  h.state.activeId = staging.id;
+  h.deps.setSelection([]);
+  h.editing.pasteClipboard();
+  const [copiedNode, ...copiedInstances] = staging.elements;
+  assert.notEqual(copiedNode.modelId, host.modelId);
+  assert.equal(copiedInstances.length, 2);
+  assert.ok(copiedInstances.every(view => view.modelId === 'model-app' && view.parentId === copiedNode.id));
+}
+
 console.log('selection editing tests: ok');

@@ -99,6 +99,7 @@ function createDiagramTabsModule() {
         elements: [],
         relations: [],
       };
+      if (type === 'c4deployment') diagram.c4Environment = 'production';
       state.diagrams.push(diagram);
       state.activeId = diagram.id;
       setSelection([]);
@@ -320,7 +321,8 @@ function createDiagramTabsModule() {
         icon.setAttribute('aria-hidden', 'true');
         const tabName = document.createElement('span');
         tabName.className = 'tab-name';
-        tabName.textContent = diagram.name;
+        tabName.textContent = diagram.type === 'c4deployment' && diagram.c4Environment
+          ? `${diagram.name} · ${c4Model.deploymentEnvironmentLabel(diagram.c4Environment)}` : diagram.name;
         tab.append(icon, tabName);
         tab.addEventListener('click', () => activateTab(diagram.id, true));
         tab.addEventListener('dblclick', event => {

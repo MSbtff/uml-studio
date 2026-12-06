@@ -51,7 +51,7 @@ function createElementRendererModule() {
   const { label: uiLabel } = globalThis.UMLLanguage
     ?? require('../editor/language.js') as typeof UMLLanguage;
   const FAMILY_KINDS = Object.freeze({
-    c4: Object.freeze(['c4person', 'c4system', 'c4container', 'c4component']),
+    c4: Object.freeze(['c4person', 'c4system', 'c4container', 'c4component', 'c4deploymentnode']),
     structure: Object.freeze(["note","requirement","block","valuetype","interfaceblock","constraintblock","ibdframe","parametricframe","package","model","subsystem","actor","usecase","boundary","collaboration","collaborationuse","part","reference","value","constraintproperty","constraintparameter","port"]),
     activity: Object.freeze(["swimlanev","swimlaneh","interruptibleregion","structuredactivity","expansionregion","inputpin","outputpin","expansioninput","expansionoutput","action","sendsignal","acceptsignal","timeevent","initial","final","flowfinal","decision","merge","forkbar","joinbar","objectnode","activityparameter","centralbuffer","activitydatastore"]),
     state: Object.freeze(["state","compositestate","submachinestate","region","stateinitial","statefinal","choice","junction","statefork","shallowhistory","deephistory","entrypoint","exitpoint","terminate","connectionpointref"]),
@@ -1155,11 +1155,11 @@ function createElementRendererModule() {
 
     function drawC4Element(e: DiagramElement, { g, m, cx }: ElementDrawingContext) {
       const { x, y, w, h } = e;
-      if (e.c4Boundary) {
+      if (e.c4Boundary || e.kind === 'c4deploymentnode') {
         el('rect', { x, y, width: w, height: h, rx: 8, fill: '#f8fbff', stroke: '#567390',
           'stroke-width': 1.5, 'stroke-dasharray': '7 4' }, g);
         text(g, m.title, x + 16, y + 24, { size: 13, bold: true, color: '#163552' });
-        text(g, c4Model.boundaryLabel(e.kind), x + 16, y + 42, { size: 12, color: '#46627c' });
+        text(g, e.c4Boundary ? c4Model.boundaryLabel(e.kind) : m.subtitle, x + 16, y + 42, { size: 12, color: '#46627c' });
         return;
       }
       const diagram = currentDiagram();

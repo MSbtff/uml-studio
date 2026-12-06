@@ -68,7 +68,7 @@ For a static preview, run `npm run preview` and open [http://127.0.0.1:8765](htt
 | UML structure                 | Class, Object, Package, Profile, Component, Deployment, Composite Structure                                |
 | UML behavior and interactions | Use Case, Activity, State Machine, Sequence, Communication, Timing, Interaction Overview, Information Flow |
 | SysML                         | Requirement, Block Definition, Internal Block, Parametric                                                  |
-| C4                            | System Context (L1), Container (L2), Component (L3), Code (L4)                                             |
+| C4                            | System Context (L1), Container (L2), Component (L3), Code (L4), Deployment                                 |
 | Other                         | ER Diagram, Data Flow Diagram, Mind Map                                                                    |
 
 - Use **Models** to place another view of an existing model on a diagram. Copies of class, interface, and enumeration views share the same underlying model, so a rename appears in every view.
@@ -90,6 +90,14 @@ In L3, select a component and choose **Open Code Diagram**. Its L4 boundary shar
 Choose **Mermaid** to export L4 as a `classDiagram` with the component as a namespace. Namespace labels require Mermaid 11.15 or later. An empty L4 export uses the component name as its title.
 
 For L1–L3, **Mermaid** exports the active diagram as native `C4Context` (L1), `C4Container` (L2), or `C4Component` (L3) source. The export includes scope boundaries, element descriptions, technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty boundary’s label and draws its outline once it contains an element. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
+
+### C4 deployment views
+
+Add a **C4 Deployment** diagram and select **Production** or **Staging** in Properties. Each diagram represents one environment. Choose **Deployment Node** to place a node. Click inside an existing node to nest one under it.
+
+Select a node and choose **Add Container Instance**, then select a container from the project models. Add the same model again to show another replica. Instances share the L2 container name, description, and technology. Their positions and relationships belong to the deployment diagram. Use **Delete View** to remove an instance and **Open Container Diagram** to return to its L2 model.
+
+Project JSON and autosave preserve the environment, node hierarchy, and references to the shared containers. The **Mermaid** button exports the active environment as `C4Deployment`, including nodes, application or database instances, and relationship protocols.
 
 ## Import and export SQL DDL
 

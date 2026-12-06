@@ -610,3 +610,142 @@ test('C4 L4 reuses component and UML models through navigation, JSON restore, an
   await expect(page.getByRole('tab', { name: 'Billing Core · Code', exact: true })).toHaveCount(1);
   expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
 });
+
+test('C4 Deployment keeps environments and instances linked to L2 through JSON and Mermaid export', async ({
+  studioPage: page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const activeTab = page.locator('#tabs .tab.active .tab-name');
+  const label = (name) => canvas.getByText(name, { exact: true });
+  const instances = (name) =>
+    canvas.locator('g[data-element-family="c4"]').filter({ has: page.getByText(name, { exact: true }) });
+  const openContainer = props.getByRole('button', { name: 'Open Container Diagram', exact: true });
+  const name = props.getByLabel('Name', { exact: true });
+  const description = props.getByLabel('Description', { exact: true });
+  const technology = props.getByLabel('Technology', { exact: true });
+  const environment = props.getByLabel('Environment', { exact: true });
+
+  await addDiagram(page, 'C4 System Context');
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'Orders Platform');
+  await openContainer.click();
+  await createCanvasElement(page, 'Container', { x: 240, y: 180 });
+  await renameSelectedElement(page, 'Orders API');
+  await technology.fill('Node.js');
+  await description.fill('Handles orders');
+  await createCanvasElement(page, 'Container', { x: 515, y: 180 });
+  await renameSelectedElement(page, 'Orders DB');
+  await props.getByLabel('Container Type', { exact: true }).selectOption('database');
+  await technology.fill('PostgreSQL');
+
+  const addDeployment = async () => {
+    await page.locator('#tabs .tab-add').click();
+    await page.locator('#tab-menu').getByText('C4 Deployment', { exact: true }).click();
+  };
+  const addInstance = async (modelName, nodeSelected = true) => {
+    const openModels = nodeSelected
+      ? props.getByRole('button', { name: 'Add Container Instance', exact: true })
+      : page.getByRole('button', { name: 'Models', exact: true });
+    await openModels.click();
+    await page.getByRole('button', { name: `Add Instance ${modelName}`, exact: true }).click();
+  };
+
+  await addDeployment();
+  await expect(activeTab).toHaveText('C4 Deployment · Production');
+  await expect(environment).toHaveValue('production');
+  await createCanvasElement(page, 'Deployment Node', { x: 72, y: 88 });
+  await renameSelectedElement(page, 'Production VPC');
+  await technology.fill('AWS');
+  await createCanvasElement(page, 'Deployment Node', { x: 112, y: 180 });
+  await renameSelectedElement(page, 'API Cluster');
+  await technology.fill('Kubernetes');
+  await description.fill('Runs API replicas');
+  await addInstance('Orders API');
+  await addInstance('Orders API', false);
+  await expect(instances('Orders API')).toHaveCount(2);
+  await expect(label('Container Instance · Node.js')).toHaveCount(2);
+
+  await createCanvasElement(page, 'Deployment Node', { x: 655, y: 88 });
+  await renameSelectedElement(page, 'Database Host');
+  await addInstance('Orders DB');
+  await clickTool(page, 'Relationship');
+  await clickCanvasElement(page, instances('Orders API').first());
+  await clickCanvasElement(page, instances('Orders DB'));
+  await name.fill('Reads orders');
+  await props.getByLabel('Technology / Protocol', { exact: true }).fill('SQL/TLS');
+  await expect(canvas).toContainText('Reads orders [SQL/TLS]');
+
+  await addDeployment();
+  await expect(environment).toHaveValue('production');
+  await environment.selectOption('staging');
+  await expect(activeTab).toHaveText('C4 Deployment 2 · Staging');
+  await createCanvasElement(page, 'Deployment Node', { x: 72, y: 88 });
+  await renameSelectedElement(page, 'Staging VM');
+  await addInstance('Orders API');
+  await expect(instances('Orders API')).toHaveCount(1);
+
+  await openContainer.click();
+  await expect(activeTab).toHaveText('Orders Platform · Containers');
+  await renameSelectedElement(page, 'Orders Service');
+
+  await page.getByRole('tab', { name: 'C4 Deployment · Production', exact: true }).click();
+  await expect(instances('Orders Service')).toHaveCount(2);
+  await expect(canvas).toContainText('Reads orders [SQL/TLS]');
+  const production = await downloadFromToolbar(page, 'exportmermaid');
+  expect(production.text).toMatch(/^C4Deployment\n  title Deployment - Production\n/);
+  expect(production.text).toMatch(
+    /  Deployment_Node\([^\n]+, "Production VPC", "AWS", ""\) {\n    Deployment_Node\([^\n]+, "API Cluster", "Kubernetes", "Runs API replicas"\) {/,
+  );
+  expect(production.text.match(/Container\([^\n]+, "Orders Service", "Node.js", "Handles orders"\)/g)).toHaveLength(2);
+  expect(production.text).toMatch(/ContainerDb\([^\n]+, "Orders DB", "PostgreSQL", ""\)/);
+  expect(production.text).toMatch(/Rel\(c4_\w+, c4_\w+, "Reads orders", "SQL\/TLS"\)/);
+  await testInfo.attach('c4-production.mmd', { body: production.text, contentType: 'text/plain' });
+
+  await page.getByRole('tab', { name: 'C4 Deployment 2 · Staging', exact: true }).click();
+  await expect(instances('Orders Service')).toHaveCount(1);
+  await expect(label('Production VPC')).toHaveCount(0);
+  const staging = await downloadFromToolbar(page, 'exportmermaid');
+  expect(staging.text).toMatch(/^C4Deployment\n  title Deployment - Staging\n/);
+  expect(staging.text).toContain('Staging VM');
+  expect(staging.text).not.toContain('Database Host');
+  await testInfo.attach('c4-staging.mmd', { body: staging.text, contentType: 'text/plain' });
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const saved = JSON.parse(backup.text);
+  const source = saved.diagrams
+    .find((diagram) => diagram.type === 'c4container')
+    .elements.find((view) => saved.models[view.modelId].name === 'Orders Service');
+  for (const [env, count, node] of [
+    ['production', 2, 'API Cluster'],
+    ['staging', 1, 'Staging VM'],
+  ]) {
+    const deployment = saved.diagrams.find(
+      (diagram) => diagram.type === 'c4deployment' && diagram.c4Environment === env,
+    );
+    const host = deployment.elements.find((view) => saved.models[view.modelId].name === node);
+    const placed = deployment.elements.filter((view) => view.modelId === source.modelId);
+    expect(placed).toHaveLength(count);
+    expect(placed.every((view) => view.parentId === host.id && view.id !== source.id)).toBe(true);
+  }
+  await waitForStoredProject(
+    page,
+    (data) =>
+      data.diagrams.filter((diagram) => diagram.type === 'c4deployment' && diagram.elements.length > 1).length === 2,
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(activeTab).toHaveText('C4 Deployment 2 · Staging');
+  await expect(instances('Orders Service')).toHaveCount(1);
+
+  await reopenBackup(page, backup, 'C4 Deployment 2 · Staging');
+  expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(staging.text);
+  await page.getByRole('tab', { name: 'C4 Deployment · Production', exact: true }).click();
+  expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(production.text);
+  await clickCanvasElement(page, instances('Orders Service').last());
+  await page.locator('#toolbar [data-cmd="delete"]').click();
+  await expect(instances('Orders Service')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'C4 Deployment 2 · Staging', exact: true }).click();
+  await expect(instances('Orders Service')).toHaveCount(1);
+});

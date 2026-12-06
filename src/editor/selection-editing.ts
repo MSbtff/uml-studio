@@ -56,6 +56,7 @@ function createSelectionEditingModule() {
     entity: uiText('table', '테이블'),
     c4container: uiText('C4 Container', 'C4 컨테이너'),
     c4component: uiText('C4 Component', 'C4 컴포넌트'),
+    c4deploymentnode: uiText('Deployment Node', '배치 노드'),
     lifeline: uiText('lifeline', '라이프라인'),
     fragment: uiText('combined fragment', '결합 프래그먼트'),
     object: uiText('instance', '인스턴스'),
@@ -214,7 +215,7 @@ function createSelectionEditingModule() {
       const models: DiagramModels = {};
       modelIds.forEach(id => { if (state.models[id]) models[id] = state.models[id]; });
       const cloneModels = options.cloneModels ?? els.some(view => view.kind in INDEPENDENT_COPY_KINDS
-        && (dg().type !== 'c4component' || view.kind !== 'c4container'));
+        && (!['c4component', 'c4deployment'].includes(dg().type) || view.kind !== 'c4container'));
       clipboard = {
         data: JSON.stringify({
           elements: els.map(e => { const c = { ...e }; delete c._m; return c; }),
@@ -249,6 +250,9 @@ function createSelectionEditingModule() {
       const d = dg();
       const boundary = c4Model.scopeBoundary(d);
       const ownedKind = c4Model.diagramScope(d.type)?.ownedKind;
+      const deployment = d.type === 'c4deployment';
+      const deploymentTarget = c4Model.deploymentTarget(d, state.selectedId)?.id;
+      const copiedNodeIds = new Set(src.elements.filter(view => kindOf(view) === 'c4deploymentnode').map(view => view.id));
       const sameProject = currentClipboard.sourceRepository === state.models;
       const usable = src.elements.filter(view => {
         const kind = kindOf(view);
@@ -256,7 +260,8 @@ function createSelectionEditingModule() {
         if (c4Model.scopeContainsKind(d.type, kind)) return !!boundary;
         if (kind !== 'c4container') return true;
         const model = view.modelId && state.models[view.modelId];
-        return sameProject && !!model && c4Model.canPlaceScopedModel(d, model);
+        return sameProject && !!model && c4Model.canPlaceScopedModel(d, model)
+          && (!deployment || !!deploymentTarget || copiedNodeIds.has(view.parentId || ''));
       });
       if (!usable.length) {
         flashStatus(uiText('The copied elements cannot be pasted into this diagram.', '복사한 요소를 이 다이어그램에 붙여넣을 수 없습니다'));
@@ -271,7 +276,7 @@ function createSelectionEditingModule() {
         const oldId = sourceId || String(sourceId);
         const source: Omit<DiagramModel, 'id'> = sourceModels[oldId] || { kind: 'note', name: 'Imported Element' };
         const changesC4Owner = source.kind === ownedKind && source.c4OwnerModelId !== boundary?.modelId;
-        const sharedC4Container = d.type === 'c4component' && source.kind === 'c4container';
+        const sharedC4Container = (d.type === 'c4component' || deployment) && source.kind === 'c4container';
         const sharedCodeClassifier = d.type === 'c4code' && c4Model.scopeContainsKind(d.type, source.kind);
         const reuseModel = !currentClipboard.cloneModels || viaReference || source.kind === 'c4system' || sharedC4Container || sharedCodeClassifier;
         if (sameProject && state.models[oldId] && reuseModel && !changesC4Owner) return oldId;
@@ -319,6 +324,7 @@ function createSelectionEditingModule() {
         delete pasted.c4ContextFocus;
         if (c4Model.scopeContainsKind(d.type, pasted.kind)) pasted.parentId = boundary?.id;
         else if (source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
+        else if (deployment && pasted.kind === 'c4container') pasted.parentId = deploymentTarget;
         else delete pasted.parentId;
         if (d.type === 'c4component' && boundary
           && ['c4person', 'c4system', 'c4container'].includes(pasted.kind)
@@ -332,7 +338,10 @@ function createSelectionEditingModule() {
       const sourceRelations = (src.relations || []).filter(relation => {
         if (!idMap[relation.from] || !idMap[relation.to]) return false;
         const kind = (relation.modelId && sourceModels[relation.modelId]?.kind) || relation.kind;
-        return d.type !== 'c4code' || c4Model.isCodeRelationship(kind, kinds.get(relation.from), kinds.get(relation.to));
+        const from = kinds.get(relation.from);
+        const to = kinds.get(relation.to);
+        if (deployment) return relation.from !== relation.to && c4Model.isDeploymentRelationship(kind, from, to);
+        return d.type !== 'c4code' || c4Model.isCodeRelationship(kind, from, to);
       });
       const newRels = sourceRelations.map(r => {
         const id = uid();
@@ -369,7 +378,7 @@ function createSelectionEditingModule() {
       if (currentClipboard.cloneModels) {
         const copied = new Map<string, number>();
         newEls.forEach(view => {
-          if (d.type === 'c4component' && view.kind === 'c4container') return;
+          if ((d.type === 'c4component' || deployment) && view.kind === 'c4container') return;
           const label = INDEPENDENT_COPY_KINDS[view.kind];
           if (label) copied.set(label, (copied.get(label) || 0) + 1);
         });

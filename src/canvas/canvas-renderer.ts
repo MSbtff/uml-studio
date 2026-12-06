@@ -150,7 +150,7 @@ function createCanvasRendererModule() {
     curveHighlightWidth: 4,
     highlightOpacity: 0.25,
   });
-  const CONTAINMENT_ORDERED_TYPES = Object.freeze(['composite', 'bdd', 'ibd', 'parametric', 'package']);
+  const CONTAINMENT_ORDERED_TYPES = Object.freeze(['composite', 'bdd', 'ibd', 'parametric', 'package', 'c4deployment']);
   const SEQ_OPTS_HOLDER_ID = 'seqopts';
   const ERD_MODE_HOLDER_ID = 'erdmode';
 
@@ -293,6 +293,7 @@ function createCanvasRendererModule() {
     function runLayoutPasses(d: EditorDiagram) {
       d.elements.forEach(normalizeSize);
       if (c4Model.diagramScope(d.type)) c4Model.layoutScopedViews(d);
+      if (d.type === 'c4deployment') c4Model.layoutDeploymentViews(d);
       if (d.type === 'state') {
         layoutCompositeRegions(d);
         layoutConnectionPointRefs(d);

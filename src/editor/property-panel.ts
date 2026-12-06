@@ -24,6 +24,7 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   openRelationEndQuickEdit: ReturnType<QuickEditApi['create']>['openRelationEndQuickEdit'];
   switchDiagram(id: string, selection?: string[]): void;
   openC4Container(system: DiagramElement): void;
+  openModelRepository(): void;
   openC4Component(container: DiagramElement): void;
   openC4Code(component: DiagramElement): void;
   c4ComponentFor(component: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
@@ -122,6 +123,7 @@ function createPropertyPanelModule() {
   "openRelationEndQuickEdit",
   "switchDiagram",
   "openC4Container",
+  "openModelRepository",
   "openC4Component",
   "openC4Code",
   "c4ComponentFor",
@@ -210,6 +212,7 @@ function createPropertyPanelModule() {
       openRelationEndQuickEdit,
       switchDiagram,
       openC4Container,
+      openModelRepository,
       openC4Component,
       openC4Code,
       c4ComponentFor,
@@ -647,13 +650,15 @@ function createPropertyPanelModule() {
         box.appendChild(propRow(uiLabel('Container Type', '컨테이너 종류'), type));
         if (diagram.type === 'c4container') {
           c4Action(box, uiLabel('Open Component Diagram', '컴포넌트 다이어그램 열기'), () => openC4Component(element));
-        } else if (element.c4Boundary) {
+        } else if (element.c4Boundary || diagram.type === 'c4deployment') {
           const parent = c4ContainerFor(element);
           if (parent) c4Action(box, uiLabel('Open Container Diagram', '컨테이너 다이어그램 열기'), () => {
             switchDiagram(parent.diagram.id, [parent.view.id]);
             document.getElementById('canvas-wrap')?.focus();
           });
         }
+      } else if (element.kind === 'c4deploymentnode') {
+        c4Action(box, uiLabel('Add Container Instance', '컨테이너 인스턴스 추가'), openModelRepository);
       } else if (element.kind === 'c4component') {
         if (diagram.type === 'c4component') {
           c4Action(box, uiLabel('Open Code Diagram', '코드 다이어그램 열기'), () => openC4Code(element));
@@ -685,7 +690,7 @@ function createPropertyPanelModule() {
           c4Action(box, uiLabel('Add Context Views', '컨텍스트 뷰 추가'), () => addC4ContextViews(context.diagram));
         }
       }
-      if (element.kind === 'c4container' || element.kind === 'c4component') {
+      if (element.kind === 'c4container' || element.kind === 'c4component' || element.kind === 'c4deploymentnode') {
         box.appendChild(propRow(uiLabel('Technology', '기술'), textInput(element.c4Technology, value => { element.c4Technology = value; })));
       }
     }
@@ -693,9 +698,9 @@ function createPropertyPanelModule() {
     function renderElementProperties(box: HTMLElement, e: DiagramElement) {
         const kind = document.createElement('span');
         kind.className = 'prop-kind';
-        kind.textContent = e.c4Boundary
-          ? c4Model.boundaryLabel(e.kind)
-          : diagramKindLabel(e.kind === 'lifeline' && e.isActor ? 'actor' : e.kind);
+        kind.textContent = e.c4Boundary ? c4Model.boundaryLabel(e.kind)
+          : dg().type === 'c4deployment' && e.kind === 'c4container' ? uiLabel('Container Instance', '컨테이너 인스턴스')
+            : diagramKindLabel(e.kind === 'lifeline' && e.isActor ? 'actor' : e.kind);
         box.appendChild(kind);
         const usage = document.createElement('div');
         usage.className = 'prop-hint model-usage';
@@ -706,7 +711,7 @@ function createPropertyPanelModule() {
         if (!NO_NAME_RENDER.has(e.kind) || e.kind === 'initial' || e.kind === 'final' || e.kind === 'forkbar') {
           box.appendChild(propRow(uiLabel('Name', '이름'), textInput(e.name, v => e.name = v)));
         }
-        if (e.kind === 'c4person' || e.kind === 'c4system' || e.kind === 'c4container' || e.kind === 'c4component') {
+        if (['c4person', 'c4system', 'c4container', 'c4component', 'c4deploymentnode'].includes(e.kind)) {
           renderC4Properties(box, e);
           return;
         }
@@ -1562,7 +1567,7 @@ function createPropertyPanelModule() {
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
-        if (r.kind === 'c4relationship' && c4Model.diagramScope(dg().type)?.ownedKind) {
+        if (r.kind === 'c4relationship' && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment')) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => { r.c4Technology = value; })));
         }
@@ -1863,11 +1868,29 @@ function createPropertyPanelModule() {
         }
     }
     
+    function renderDeploymentEnvironment(box: HTMLElement, diagram: EditorDiagram) {
+      const select = document.createElement('select');
+      for (const environment of ['production', 'staging'] as const) {
+        const option = document.createElement('option');
+        option.value = environment;
+        option.textContent = c4Model.deploymentEnvironmentLabel(environment);
+        option.selected = diagram.c4Environment === environment;
+        select.appendChild(option);
+      }
+      select.addEventListener('change', () => {
+        snapshot();
+        diagram.c4Environment = select.value === 'staging' ? 'staging' : 'production';
+        render();
+      });
+      box.prepend(propRow(uiLabel('Environment', '환경'), select));
+    }
+
     function renderProps() {
       const box = document.getElementById('props');
       if (!box) return undefined;
       const captured = capturePropertyFocus(box);
       box.innerHTML = '';
+      const diagram = dg();
       if (!renderSelectionState(box)) {
         const id = state.selectedId;
         const element = byId(id);
@@ -1878,6 +1901,7 @@ function createPropertyPanelModule() {
           if (relation) renderRelationProperties(box, relation);
         }
       }
+      if (diagram.type === 'c4deployment') renderDeploymentEnvironment(box, diagram);
       restorePropertyFocus(box, captured);
       return box;
     }
