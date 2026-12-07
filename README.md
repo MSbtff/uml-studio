@@ -192,8 +192,18 @@ Run `npm test` for the unit, server, and browser suites. Run `npm run check` for
 | `npm run test:server`        | SQLite HTTP integration with temporary databases                                                               |
 | `npm run test:e2e`           | Chromium workflows, including sample rendering, import and export, autosave, recovery, and multi-tab conflicts |
 | `npm run test:e2e:stability` | Browser suite repeated three times                                                                             |
+| `npm run test:c4-mermaid`    | C4 Dynamic and Deployment SVG rendering in Chromium with the browser bundle specified by `MERMAID_BUNDLE`       |
 
 [GitHub Actions](.github/workflows/ci.yml) runs the quality checks and Chromium tests in separate jobs. Browser failure artifacts are kept for seven days. Local reports are written to `playwright-report/` and failure artifacts to `test-results/`.
+
+The C4 rendering jobs pin Mermaid 11.17.1 and 12.4.1. Each job renders the exported source in Chromium and uploads the `.mmd` and SVG files for seven days. To reproduce a job locally, install Chromium with `npx playwright install chromium` and run the commands below. The test writes its output to `tests/.runtime/c4-mermaid/`.
+
+```sh
+bundle_dir="$(mktemp -d)"
+archive="$(npm pack mermaid@12.4.1 --ignore-scripts --silent --pack-destination "$bundle_dir")"
+tar -xzf "$bundle_dir/$archive" -C "$bundle_dir" package/dist/mermaid.min.js
+MERMAID_BUNDLE="$bundle_dir/package/dist/mermaid.min.js" npm run test:c4-mermaid
+```
 
 <details>
 <summary>Canvas rendering</summary>
