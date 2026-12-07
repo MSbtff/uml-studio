@@ -194,6 +194,13 @@ function createModelRepositoryModule() {
       const deploymentNode = diagram.type === 'c4deployment' && model.kind === 'c4container'
         ? c4Model.deploymentTarget(diagram, state.selectedId) : undefined;
       const inside = deploymentNode || (code ? boundary : undefined);
+      if (!bounds && diagram.type === 'c4dynamic' && c4Model.isParticipantKind(model.kind)) {
+        const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
+        const occupied = diagram.elements.map(view => ({ ...view, w: view.w + 128 }));
+        const right = Math.min(CANVAS_W, Math.max(wrap.clientWidth / state.zoom, minW + 96));
+        bounds = findC4ViewBounds(minW, minH, occupied, snapUp(32), snapUp(96), right);
+        if (!bounds) return null;
+      }
       if (!bounds && (outside || inside)) {
         const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
         if (inside) {

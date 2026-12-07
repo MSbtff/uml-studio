@@ -19,8 +19,8 @@ assert.deepEqual(DASH_PATTERNS, {
   selection: '3 2',
 });
 
-assert.equal(Object.keys(KIND_META).length, 148);
-assert.equal(Object.keys(REL_STYLE).length, 48);
+assert.equal(Object.keys(KIND_META).length, 149);
+assert.equal(Object.keys(REL_STYLE).length, 49);
 assert.deepEqual(
   Object.keys(KIND_META).sort(),
   [...registeredElementKinds(), ...registeredRelationKinds()].sort(),

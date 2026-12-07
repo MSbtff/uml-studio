@@ -413,6 +413,10 @@ function createRelationRulesModule() {
         return uiText('Connect distinct container instances, or attach a note with Note Link.',
           '서로 다른 컨테이너 인스턴스를 연결하거나 메모 연결을 사용하세요');
       }
+      if (dg().type === 'c4dynamic' && (from === to || !c4Model.isDynamicRelationship(kind, from?.kind, to?.kind))) {
+        return uiText('Connect distinct C4 participants, or attach a note with Note Link.',
+          '서로 다른 C4 참여자를 연결하거나 메모 연결을 사용하세요');
+      }
       if (kind === 'c4relationship' && (from === to || !c4Model.isRelationshipEndpoint(from?.kind, from)
         || !c4Model.isRelationshipEndpoint(to?.kind, to))) {
         return uiText(

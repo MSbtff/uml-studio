@@ -31,6 +31,7 @@ function createDiagramRegistry() {
     c4component:{ label: 'C4 Component', labelKo: 'C4 컴포넌트', code: 'L3', color: '#457d9e', fromContext: true },
     c4code:     { label: 'C4 Code', labelKo: 'C4 코드', code: 'L4', color: '#557f9b', fromContext: true },
     c4deployment: { label: 'C4 Deployment', labelKo: 'C4 배치', code: 'CD', color: '#397875' },
+    c4dynamic:  { label: 'C4 Dynamic', labelKo: 'C4 동적', code: 'DY', color: '#3d7994' },
     dfd:        { label: 'Data Flow Diagram', labelKo: '데이터 흐름 다이어그램', code: 'DF', color: '#3a8fb0' },
     mindmap:    { label: 'Mindmap', labelKo: '마인드맵', code: 'MM', color: '#d1863a' },
     state:      { label: 'State Machine Diagram', labelKo: '상태 머신 다이어그램', code: 'SM', color: '#5b72b2' },
@@ -151,6 +152,11 @@ function createDiagramRegistry() {
       elements: ['c4deploymentnode', 'note'],
       reuseElements: ['c4container'],
       relations: ['c4relationship', 'notelink'],
+    },
+    c4dynamic: {
+      elements: ['note'],
+      reuseElements: ['c4person', 'c4system', 'c4container', 'c4component'],
+      relations: ['c4interaction', 'notelink'],
     },
     dfd: {
       elements: ['process', 'external', 'datastore', 'note'],

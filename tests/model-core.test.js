@@ -272,6 +272,65 @@ const options = {
   assert.equal(reopened.models[reopened.diagrams[2].elements[1].modelId].name, 'Orders Service');
 }
 
+{
+  const dynamicOptions = {
+    diagramTypes: ['c4dynamic', 'c4context'],
+    elementKinds: ['c4person', 'c4system', 'note'],
+    relationKinds: ['c4interaction', 'c4relationship', 'notelink'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+      system: { id: 'system', kind: 'c4system', name: 'Order Platform' },
+      note: { id: 'note', kind: 'note', name: 'Requires payment' },
+      submit: { id: 'submit', kind: 'c4interaction', name: 'Submit order', c4Technology: 'HTTPS' },
+      retry: { id: 'retry', kind: 'c4interaction', name: 'Retry order', c4Technology: 'HTTPS' },
+      refund: { id: 'refund', kind: 'c4interaction', name: 'Request refund' },
+      uses: { id: 'uses', kind: 'c4relationship', name: 'Uses' },
+      link: { id: 'link', kind: 'notelink' },
+    },
+    diagrams: [{
+      id: 'checkout', type: 'c4dynamic', name: 'Checkout',
+      elements: [
+        { id: 'buyer-view', modelId: 'buyer' },
+        { id: 'system-view', modelId: 'system' },
+        { id: 'note-view', modelId: 'note' },
+      ],
+      relations: [
+        { id: 'a', modelId: 'submit', from: 'buyer-view', to: 'system-view' },
+        { id: 'b', modelId: 'link', from: 'note-view', to: 'system-view' },
+        { id: 'c', modelId: 'retry', from: 'buyer-view', to: 'system-view' },
+      ],
+    }, {
+      id: 'refund', type: 'c4dynamic', name: 'Refund',
+      elements: [{ id: 'buyer-view-2', modelId: 'buyer' }, { id: 'system-view-2', modelId: 'system' }],
+      relations: [{ id: 'd', modelId: 'refund', from: 'buyer-view-2', to: 'system-view-2' }],
+    }],
+  };
+  assert.equal(validateProjectData(project, dynamicOptions), true);
+  for (const [mutate, error] of [
+    [data => { data.diagrams[0].elements[1].modelId = 'buyer'; }, /C4 Dynamic 뷰/],
+    [data => { data.diagrams[0].elements[1].parentId = 'buyer-view'; }, /C4 Dynamic 뷰/],
+    [data => { data.diagrams[0].relations[0].to = 'note-view'; }, /C4 Dynamic 상호작용/],
+    [data => { data.diagrams[0].relations[0].to = 'buyer-view'; }, /C4 Dynamic 상호작용/],
+    [data => { data.diagrams[0].relations[0].modelId = 'uses'; }, /C4 Dynamic 상호작용/],
+    [data => { data.diagrams[1].relations[0].modelId = 'submit'; }, /C4 Dynamic 상호작용 모델/],
+    [data => { data.diagrams[1].type = 'c4context'; }, /C4 Dynamic 상호작용 모델/],
+  ]) {
+    const invalid = structuredClone(project);
+    mutate(invalid);
+    assert.throws(() => validateProjectData(invalid, dynamicOptions), error);
+  }
+  hydrateProject(project.diagrams, project.models, () => assert.fail('Scenarios must reuse participant models'));
+  project.diagrams[0].elements[0].name = 'Customer';
+  assert.equal(project.diagrams[1].elements[0].name, 'Customer');
+  const reopened = JSON.parse(stringifyProject(project));
+  assert.equal(validateProjectData(reopened, dynamicOptions), true);
+  assert.deepEqual(reopened.diagrams[0].relations.map(view => view.modelId), ['submit', 'link', 'retry']);
+  assert.deepEqual(reopened.diagrams[1].relations.map(view => view.modelId), ['refund']);
+}
+
 function legacyProject() {
   return {
     version: 10,
