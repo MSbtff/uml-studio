@@ -215,10 +215,8 @@ test('C4 preserves the original relationship after a pasted view is reconnected 
   await clickCanvasElement(page, system);
   await page.getByLabel('Name', { exact: true }).fill('Submits invoices');
 
-  await clickCanvasElement(page, person);
-  await page.keyboard.down('Shift');
-  await clickCanvasElement(page, system);
-  await page.keyboard.up('Shift');
+  await person.click();
+  await system.click({ modifiers: ['Shift'] });
   await page.locator('#toolbar [data-cmd="copy"]').click();
   await page.locator('#tabs .tab-add').click();
   await page.locator('#tab-menu').getByText('C4 System Context', { exact: true }).click();
@@ -764,7 +762,7 @@ test('C4 Deployment keeps environments and instances linked to L2 through JSON a
   await expect(instances('Orders Service')).toHaveCount(1);
 });
 
-test('C4 Dynamic shares participants and preserves independent scenario steps through JSON and Mermaid export', async ({
+test('C4 Dynamic adds participants in a batch and preserves edited scenario steps through JSON and Mermaid export', async ({
   studioPage: page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 920 });
@@ -775,7 +773,13 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
   const participant = (name) =>
     canvas.locator('g[data-element-family="c4"]').filter({ has: page.getByText(name, { exact: true }) });
   const name = props.getByLabel('Name', { exact: true });
-  const models = page.getByRole('button', { name: 'Models', exact: true });
+  const addParticipants = props.getByRole('button', { name: 'Add Participants', exact: true });
+  const repository = page.locator('#model-repository-modal');
+  const search = repository.getByRole('searchbox');
+  const steps = props.getByRole('list', { name: 'Interaction Steps', exact: true });
+  const stepLabels = steps.locator('.c4-step-label');
+  const earlier = props.getByRole('button', { name: 'Move Earlier', exact: true });
+  const later = props.getByRole('button', { name: 'Move Later', exact: true });
   const step = props.getByLabel('Step', { exact: true });
   const renameTab = async (scenario) => {
     await page.locator('#tabs .tab.active').press('F2');
@@ -802,11 +806,27 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
 
   await addDiagram(page, 'C4 Dynamic');
   await renameTab('Checkout');
-  for (const [index, model] of ['Buyer', 'Orders API', 'Orders DB'].entries()) {
-    await (index === 0 ? props.getByRole('button', { name: 'Add Participants', exact: true }) : models).click();
-    await page.getByRole('button', { name: `Add View ${model}`, exact: true }).click();
-    await expect(participant(model)).toHaveCount(1);
-  }
+  await addParticipants.click();
+  await expect(repository.getByRole('button', { name: 'Add Selected (0)', exact: true })).toBeDisabled();
+  await search.fill('Buyer');
+  await repository.getByRole('checkbox', { name: 'Buyer', exact: true }).check();
+  await search.fill('Orders');
+  await repository.getByRole('checkbox', { name: 'Orders API', exact: true }).check();
+  await repository.getByRole('checkbox', { name: 'Orders DB', exact: true }).check();
+  await search.fill('Buyer');
+  await expect(repository.getByRole('checkbox', { name: 'Buyer', exact: true })).toBeChecked();
+  await repository.getByRole('button', { name: 'Add Selected (3)', exact: true }).click();
+  const participants = canvas.locator('g[data-element-family="c4"]');
+  await expect(participants).toHaveCount(3);
+  await page.locator('#toolbar [data-cmd="undo"]').click();
+  await expect(participants).toHaveCount(0);
+  await page.locator('#toolbar [data-cmd="redo"]').click();
+  await expect(participants).toHaveCount(3);
+  await addParticipants.click();
+  await expect(repository.getByRole('checkbox')).toHaveCount(1);
+  await expect(repository.getByRole('checkbox', { name: 'Order Platform', exact: true })).toBeVisible();
+  await search.press('Escape');
+  await expect(repository).toBeHidden();
 
   for (const [from, to, label, protocol] of [
     ['Buyer', 'Orders API', 'Submit order', 'HTTPS'],
@@ -819,9 +839,27 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
     await name.fill(label);
     await props.getByLabel('Technology / Protocol', { exact: true }).fill(protocol);
   }
+  await expect(stepLabels).toHaveText(['Submit order [HTTPS]', 'Look up order [SQL/TLS]', 'Retry order [HTTPS]']);
+  await steps.getByRole('button', { name: /Submit order/ }).click();
+  await expect(name).toHaveValue('Submit order');
+  await expect(earlier).toBeDisabled();
+  const retry = steps.getByRole('button', { name: /Retry order/ });
+  await retry.click();
+  await expect(retry).toHaveAttribute('aria-current', 'step');
+  await expect(retry).toContainText('Buyer → Orders API');
+  await expect(retry).toBeFocused();
+  await expect(name).toHaveValue('Retry order');
   await expect(step).toHaveValue('3');
-  await step.fill('2');
+  await expect(later).toBeDisabled();
+  await earlier.click();
+  await expect(step).toHaveValue('2');
+  await expect(stepLabels).toHaveText(['Submit order [HTTPS]', 'Retry order [HTTPS]', 'Look up order [SQL/TLS]']);
+  await step.fill('1');
   await step.press('Tab');
+  await expect(earlier).toBeDisabled();
+  await later.click();
+  await expect(step).toHaveValue('2');
+  await expect(retry).toHaveAttribute('aria-current', 'step');
   await expect(relation('Retry order')).toContainText('2. Retry order [HTTPS]');
   await expect(relation('Look up order')).toContainText('3. Look up order [SQL/TLS]');
   expect(await relation('Submit order').locator('line').first().getAttribute('y1')).not.toBe(
@@ -855,20 +893,34 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
   const mermaid = await downloadFromToolbar(page, 'exportmermaid');
   expect(mermaid.text).toMatch(/^C4Dynamic\n  title Checkout\n/);
   expect(mermaid.text.match(/Container\(\w+, "Orders Service", "Node.js", "Receives orders"\)/g)).toHaveLength(1);
-  expect(mermaid.text).toMatch(/RelIndex\(1, c4_\w+, c4_\w+, "Submit order", "HTTPS"\)/);
-  expect(mermaid.text).toMatch(/RelIndex\(2, step_2_source, c4_\w+, "Retry order", "HTTPS"\)/);
-  expect(mermaid.text).toMatch(/RelIndex\(3, c4_\w+, c4_\w+, "Look up order", "SQL\/TLS"\)/);
+  expect(mermaid.text.split('\n').filter((line) => line.trimStart().startsWith('RelIndex('))).toEqual([
+    expect.stringMatching(/RelIndex\(1, c4_\w+, c4_\w+, "Submit order", "HTTPS"\)/),
+    expect.stringMatching(/RelIndex\(2, step_2_source, c4_\w+, "Retry order", "HTTPS"\)/),
+    expect.stringMatching(/RelIndex\(3, c4_\w+, c4_\w+, "Look up order", "SQL\/TLS"\)/),
+  ]);
   await testInfo.attach('c4-dynamic.mmd', { body: mermaid.text, contentType: 'text/plain' });
 
   const backup = await downloadFromToolbar(page, 'save');
   const saved = JSON.parse(backup.text);
   const [checkout, refund] = saved.diagrams.filter((diagram) => diagram.type === 'c4dynamic');
+  const sourceViews = saved.diagrams
+    .filter((diagram) => ['c4context', 'c4container'].includes(diagram.type))
+    .flatMap((diagram) => diagram.elements);
+  const participantNames = ['Buyer', 'Orders Service', 'Orders DB'];
+  expect(checkout.elements.map((view) => view.modelId)).toEqual(
+    participantNames.map((label) => sourceViews.find((view) => saved.models[view.modelId].name === label).modelId),
+  );
+  for (const [index, view] of checkout.elements.entries()) {
+    for (const other of checkout.elements.slice(index + 1)) {
+      expect(
+        view.x + view.w <= other.x ||
+          other.x + other.w <= view.x ||
+          view.y + view.h <= other.y ||
+          other.y + other.h <= view.y,
+      ).toBe(true);
+    }
+  }
   expect(checkout.elements.map((view) => view.modelId)).toEqual(refund.elements.map((view) => view.modelId));
-  expect(checkout.elements.map((view) => saved.models[view.modelId].name)).toEqual([
-    'Buyer',
-    'Orders Service',
-    'Orders DB',
-  ]);
   expect(checkout.relations.map((view) => saved.models[view.modelId].name)).toEqual([
     'Submit order',
     'Retry order',
@@ -884,6 +936,7 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
   await expect(page.locator('#tabs .tab.active .tab-name')).toHaveText('Checkout');
   await expect(relation('Look up order')).toContainText('3. Look up order [SQL/TLS]');
   await reopenBackup(page, backup, 'Checkout');
+  await expect(stepLabels).toHaveText(['Submit order [HTTPS]', 'Retry order [HTTPS]', 'Look up order [SQL/TLS]']);
   expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
   const svg = await inspectSvg(page, (await downloadFromToolbar(page, 'exportsvg')).text);
   expect(svg.labels).toEqual(expect.arrayContaining(['1. Submit order [HTTPS]', '2. Retry order [HTTPS]']));

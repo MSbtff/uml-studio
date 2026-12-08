@@ -101,9 +101,9 @@ Project JSON and autosave preserve the environment, node hierarchy, and referenc
 
 ### C4 dynamic diagrams
 
-Add a **C4 Dynamic** diagram for each scenario and double-click the tab to name it. Choose **Add Participants** or **Models → Add View** to place existing people, software systems, containers, and components. Their names and properties stay in sync with the other views of each model.
+Add a **C4 Dynamic** diagram for each scenario and double-click the tab to name it. Choose **Add Participants**, check the existing people, software systems, containers, or components to include, and choose **Add Selected**. Selections are retained while searching. Their names and properties stay in sync with the other views of each model.
 
-Use **Interaction** to connect participants in execution order. Select an interaction to edit its name, protocol, or **Step** in Properties. Moving or deleting a step renumbers the sequence. Project JSON and autosave preserve the participants and the order of the steps in each scenario.
+Use **Interaction** to connect participants in execution order. Select a row in **Interaction Steps** in Properties to highlight its arrow and edit its name or protocol. Choose **Move Earlier** or **Move Later** to reorder it, or enter a specific position in **Step**. Moving or deleting a step renumbers the sequence. Project JSON and autosave preserve the participants and the order of the steps in each scenario.
 
 **Mermaid** exports the active scenario as `C4Dynamic`. Repeated interactions in the same direction use additional aliases for the same participant so Mermaid renders every numbered arrow. The export substitutes full-width characters for `#`, `;`, `<`, and `>` in the scenario title for compatibility with Mermaid syntax. Choose **SVG** to retain the canvas layout.
 
