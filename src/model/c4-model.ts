@@ -69,6 +69,11 @@ function createC4Model() {
     return environment === 'staging' ? uiLabel('Staging', '스테이징') : uiLabel('Production', '운영');
   }
 
+  function diagramDisplayName(diagram: Pick<EditorDiagram, 'type' | 'name' | 'c4Environment'>) {
+    return diagram.type === 'c4deployment' && diagram.c4Environment
+      ? `${diagram.name} · ${deploymentEnvironmentLabel(diagram.c4Environment)}` : diagram.name;
+  }
+
   function deploymentTarget(diagram: EditorDiagram, selectedId: string | null | undefined) {
     if (diagram.type !== 'c4deployment') return undefined;
     const selected = diagram.elements.find(view => view.id === selectedId);
@@ -307,7 +312,7 @@ function createC4Model() {
 
   return {
     diagramScope, scopeContainsKind, isC4Diagram, scopeBoundary, boundaryLabel, canPlaceScopedModel, contextSystem,
-    deploymentEnvironmentLabel, deploymentTarget, deploymentNodeAt, updateScopedDiagramNames, layoutScopedViews,
+    deploymentEnvironmentLabel, diagramDisplayName, deploymentTarget, deploymentNodeAt, updateScopedDiagramNames, layoutScopedViews,
     layoutDeploymentViews, isParticipantKind, isRelationshipEndpoint, isCodeRelationship, isDeploymentRelationship,
     isDynamicRelationship, dynamicInteractions, validateDiagram,
   };

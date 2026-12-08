@@ -107,6 +107,10 @@ Use **Interaction** to connect participants in execution order. Select an intera
 
 **Mermaid** exports the active scenario as `C4Dynamic`. Repeated interactions in the same direction use additional aliases for the same participant so Mermaid renders every numbered arrow. The export substitutes full-width characters for `#`, `;`, `<`, and `>` in the scenario title for compatibility with Mermaid syntax. Choose **SVG** to retain the canvas layout.
 
+### Delete shared C4 models
+
+Use **Delete View** to remove a placement and its attached lines from the active diagram. **Delete Model** shows the affected diagrams and the number of relationship lines that will be removed. The confirmation also identifies scoped C4 diagrams that will be deleted with their scope models. Confirm to apply the deletion across the project. **Undo** restores the models, views, and diagrams in one step, and **Redo** reapplies the deletion.
+
 ## Import and export SQL DDL
 
 Choose **Import DDL** to preview a `.sql` file and add it to the current project as a new ER diagram. The preview lists tables, columns, foreign-key links, `CHECK` constraints, indexes, and any import warnings. From an ER diagram, choose **DDL** to export `CREATE TABLE` statements for PostgreSQL, MySQL, or SQLite.

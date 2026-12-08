@@ -321,8 +321,7 @@ function createDiagramTabsModule() {
         icon.setAttribute('aria-hidden', 'true');
         const tabName = document.createElement('span');
         tabName.className = 'tab-name';
-        tabName.textContent = diagram.type === 'c4deployment' && diagram.c4Environment
-          ? `${diagram.name} · ${c4Model.deploymentEnvironmentLabel(diagram.c4Environment)}` : diagram.name;
+        tabName.textContent = c4Model.diagramDisplayName(diagram);
         tab.append(icon, tabName);
         tab.addEventListener('click', () => activateTab(diagram.id, true));
         tab.addEventListener('dblclick', event => {

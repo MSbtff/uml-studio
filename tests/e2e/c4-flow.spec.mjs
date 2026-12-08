@@ -159,6 +159,17 @@ async function reopenBackup(page, backup, activeTabName) {
   await expect(page.locator('#tabs .tab.active .tab-name')).toHaveText(activeTabName);
 }
 
+async function confirmModelDeletion(page, accept) {
+  const prompt = page.waitForEvent('dialog');
+  const click = page.locator('#toolbar [data-cmd="deletemodel"]').click();
+  const dialog = await prompt;
+  const message = dialog.message();
+  if (accept) await dialog.accept();
+  else await dialog.dismiss();
+  await click;
+  return message;
+}
+
 test('C4 rejects invalid relationship drops and can reopen the JSON backup', async ({ studioPage: page }) => {
   await page.setViewportSize({ width: 1440, height: 920 });
   await createEmptyProject(page);
@@ -224,7 +235,7 @@ test('C4 preserves the original relationship after a pasted view is reconnected 
   await page.getByLabel('Name', { exact: true }).fill('Submits to replacement');
 
   await clickCanvasElement(page, alternate);
-  await page.locator('#toolbar [data-cmd="deletemodel"]').click();
+  await confirmModelDeletion(page, true);
   await expect(canvas.locator('g[data-rel]')).toHaveCount(0);
   const backup = await downloadFromToolbar(page, 'save');
   await reopenBackup(page, backup, 'C4 System Context 2');
@@ -494,8 +505,9 @@ test('C4 L3 shares its L2 container and preserves edited components through save
   await openContainer.click();
   await expect(tab).toHaveText('ERP · Containers');
   await expect(name).toHaveValue('Payments API');
-  await page.locator('#toolbar [data-cmd="deletemodel"]').click();
-  await expect(page.locator('#status-left')).toContainText('Close the linked C4 diagram');
+  expect(await confirmModelDeletion(page, false)).toContain(
+    'Payments API · Components · 1 relationship line · Delete diagram',
+  );
   await openComponent.click();
   await expect(page.getByRole('tab', { name: 'Payments API · Components', exact: true })).toHaveCount(1);
   const restored = await downloadFromToolbar(page, 'exportmermaid');
@@ -605,8 +617,9 @@ test('C4 L4 reuses component and UML models through navigation, JSON restore, an
   await openComponent.click();
   await expect(tab).toHaveText('Billing API · Components');
   await expect(name).toHaveValue('Billing Core');
-  await page.locator('#toolbar [data-cmd="deletemodel"]').click();
-  await expect(page.locator('#status-left')).toContainText('Close the linked C4 diagram');
+  expect(await confirmModelDeletion(page, false)).toContain(
+    'Billing Core · Code · 1 relationship line · Delete diagram',
+  );
   await openCode.click();
   await expect(page.getByRole('tab', { name: 'Billing Core · Code', exact: true })).toHaveCount(1);
   expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
@@ -877,4 +890,190 @@ test('C4 Dynamic shares participants and preserves independent scenario steps th
   await openScenario('Refund');
   await expect(participant('Orders Service')).toHaveCount(1);
   await expect(relation('Request refund')).toContainText('1. Request refund [HTTPS]');
+});
+
+function sharedContainerProject() {
+  const model = (id, kind, name, fields = {}) => ({ id, kind, name, ...fields });
+  const element = (id, modelId, x, y, fields = {}) => ({ id, modelId, x, y, w: 192, h: 88, ...fields });
+  const relation = (id, from, to) => ({ id, modelId: id, from, to });
+  const models = [
+    model('system', 'c4system', 'Orders'),
+    model('buyer', 'c4person', 'Buyer'),
+    model('api', 'c4container', 'Orders API', { c4OwnerModelId: 'system', c4ContainerType: 'application' }),
+    model('db', 'c4container', 'Orders DB', { c4OwnerModelId: 'system', c4ContainerType: 'database' }),
+    model('controller', 'c4component', 'Order Controller', { c4OwnerModelId: 'api' }),
+    model('production-node', 'c4deploymentnode', 'Production Cluster'),
+    model('staging-node', 'c4deploymentnode', 'Staging Cluster'),
+    model('l2-read', 'c4relationship', 'Reads orders'),
+    model('l3-read', 'c4relationship', 'Queries the database'),
+    model('production-read', 'c4relationship', 'Primary reads'),
+    model('replica-read', 'c4relationship', 'Replica reads'),
+    model('staging-read', 'c4relationship', 'Reads staging data'),
+    model('dynamic-submit', 'c4interaction', 'Submits order', { c4Technology: 'HTTPS' }),
+    model('dynamic-read', 'c4interaction', 'Reads orders', { c4Technology: 'SQL/TLS' }),
+    model('dynamic-history', 'c4interaction', 'Checks history', { c4Technology: 'HTTPS' }),
+  ];
+  const deployment = (environment, replicas) => {
+    const node = `${environment}-node`;
+    const api = `${environment}-api`;
+    const db = `${environment}-db`;
+    return {
+      id: environment,
+      type: 'c4deployment',
+      name: 'Orders Deployment',
+      c4Environment: environment,
+      elements: [
+        element(node, node, 64, 72, { w: 840, h: 300 }),
+        element(api, 'api', 104, 172, { parentId: node }),
+        element(db, 'db', 640, 172, { parentId: node }),
+        ...replicas.map((id) => element(id, 'api', 370, 172, { parentId: node })),
+      ],
+      relations: [relation(`${environment}-read`, api, db), ...replicas.map((id) => relation('replica-read', id, db))],
+    };
+  };
+  return {
+    version: 30,
+    projectName: 'Shared C4 Orders',
+    activeId: 'l2',
+    models: Object.fromEntries(models.map((entry) => [entry.id, entry])),
+    diagrams: [
+      {
+        id: 'l1',
+        type: 'c4context',
+        name: 'Orders Context',
+        elements: [element('l1-system', 'system', 320, 96, { c4ContextFocus: true })],
+        relations: [],
+      },
+      {
+        id: 'l2',
+        type: 'c4container',
+        name: 'Orders Containers',
+        elements: [
+          element('l2-system', 'system', 160, 72, { c4Boundary: true, w: 640, h: 300 }),
+          element('l2-api', 'api', 208, 168, { parentId: 'l2-system' }),
+          element('l2-db', 'db', 536, 168, { parentId: 'l2-system' }),
+        ],
+        relations: [relation('l2-read', 'l2-api', 'l2-db')],
+      },
+      {
+        id: 'l3',
+        type: 'c4component',
+        name: 'Orders Components',
+        elements: [
+          element('l3-api', 'api', 128, 72, { c4Boundary: true, w: 440, h: 300 }),
+          element('l3-controller', 'controller', 180, 168, { parentId: 'l3-api' }),
+          element('l3-db', 'db', 640, 168),
+        ],
+        relations: [relation('l3-read', 'l3-controller', 'l3-db')],
+      },
+      deployment('production', ['production-replica']),
+      deployment('staging', []),
+      {
+        id: 'checkout',
+        type: 'c4dynamic',
+        name: 'Checkout',
+        elements: [
+          element('dynamic-buyer', 'buyer', 48, 174),
+          element('dynamic-api', 'api', 342, 174),
+          element('dynamic-db', 'db', 640, 174),
+        ],
+        relations: [
+          relation('dynamic-submit', 'dynamic-buyer', 'dynamic-api'),
+          relation('dynamic-read', 'dynamic-api', 'dynamic-db'),
+          relation('dynamic-history', 'dynamic-buyer', 'dynamic-db'),
+        ],
+      },
+    ],
+  };
+}
+
+test('C4 shared model deletion previews its impact and round-trips view, deleted, and restored states', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await reopenBackup(
+    page,
+    { filename: 'shared-c4-orders.json', text: JSON.stringify(sharedContainerProject()) },
+    'Orders Containers',
+  );
+  const api = page.locator('#canvas g[data-id="l2-api"]');
+  const command = (name) => page.locator(`#toolbar [data-cmd="${name}"]`).click();
+  const backup = () => downloadFromToolbar(page, 'save');
+  const projectGraph = (project) => ({
+    models: Object.keys(project.models).sort(),
+    diagrams: project.diagrams.map(({ id, elements, relations }) => ({
+      id,
+      views: elements.map((view) => [view.id, view.modelId]),
+      relationships: relations.map((view) => [view.id, view.modelId, view.from, view.to]),
+    })),
+  });
+  const graph = ({ text }) => projectGraph(JSON.parse(text));
+  const original = graph(await backup());
+  expect(
+    original.diagrams.filter(({ views }) => views.some(([, modelId]) => modelId === 'api')).map(({ id }) => id),
+  ).toEqual(['l2', 'l3', 'production', 'staging', 'checkout']);
+
+  await clickCanvasElement(page, api);
+  await command('delete');
+  const viewOnly = await backup();
+  const withoutView = graph(viewOnly);
+  expect(withoutView.models).toEqual(original.models);
+  expect(withoutView.diagrams).toEqual(
+    original.diagrams.map((diagram) =>
+      diagram.id === 'l2'
+        ? {
+            ...diagram,
+            views: diagram.views.filter(([id]) => id !== 'l2-api'),
+            relationships: [],
+          }
+        : diagram,
+    ),
+  );
+  await command('undo');
+  expect(graph(await backup())).toEqual(original);
+  await command('redo');
+  expect(graph(await backup())).toEqual(withoutView);
+  await command('undo');
+
+  await clickCanvasElement(page, api);
+  const preview = await confirmModelDeletion(page, false);
+  expect(preview).toContain('5 affected diagrams · 7 relationship lines to remove');
+  for (const entry of [
+    'Orders Containers · 1 relationship line',
+    'Orders Components · 1 relationship line · Delete diagram',
+    'Orders Deployment · Production · 2 relationship lines',
+    'Orders Deployment · Staging · 1 relationship line',
+    'Checkout · 2 relationship lines',
+  ])
+    expect(preview).toContain(entry);
+  expect(preview).not.toContain('Orders Context');
+  expect(graph(await backup())).toEqual(original);
+
+  expect(await confirmModelDeletion(page, true)).toBe(preview);
+  const deletedBackup = await backup();
+  const deleted = graph(deletedBackup);
+  expect(deleted.models).toEqual(['buyer', 'db', 'dynamic-history', 'production-node', 'staging-node', 'system']);
+  expect(deleted.diagrams.map(({ id }) => id)).toEqual(['l1', 'l2', 'production', 'staging', 'checkout']);
+  expect(deleted.diagrams.flatMap(({ views }) => views.map(([, modelId]) => modelId))).not.toContain('api');
+  expect(deleted.diagrams.flatMap(({ relationships }) => relationships.map(([id]) => id))).toEqual(['dynamic-history']);
+  await expect(page.getByRole('tab', { name: 'Orders Components', exact: true })).toHaveCount(0);
+
+  await command('undo');
+  const restoredBackup = await backup();
+  expect(graph(restoredBackup)).toEqual(original);
+  await command('redo');
+  expect(graph(await backup())).toEqual(deleted);
+
+  for (const [file, expected] of [
+    [viewOnly, withoutView],
+    [restoredBackup, original],
+    [deletedBackup, deleted],
+  ]) {
+    await reopenBackup(page, file, 'Orders Containers');
+    const serializedGraph = JSON.stringify(expected);
+    await waitForStoredProject(page, (data) => JSON.stringify(projectGraph(data)) === serializedGraph);
+  }
+  await page.getByRole('tab', { name: 'Checkout', exact: true }).click();
+  await expect(page.locator('#canvas g[data-rel]')).toHaveCount(1);
+  await expect(page.locator('#canvas g[data-rel]')).toContainText('1. Checks history [HTTPS]');
 });
