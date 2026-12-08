@@ -602,4 +602,38 @@ DERIVED_VIEW_KINDS.concat(['timingstate']).forEach(kind => {
   assert.equal(second.parentId, node.id);
   assert.ok(first.x + first.w < second.x);
 }
+{
+  const models = {
+    api: { id: 'api', kind: 'c4container', name: 'Orders API' },
+    database: { id: 'database', kind: 'c4container', name: 'Orders DB' },
+  };
+  const diagram = { id: 'checkout', type: 'c4dynamic', elements: [], relations: [] };
+  const h = harness({
+    diagram,
+    models,
+    wrap: { clientWidth: 400 },
+    deps: { CANVAS_H: 280, KIND_META: { ...KIND_META, c4container: KIND_META.class } },
+  });
+  const overlay = h.repo.open('participants');
+  const [api, database] = h.rows().map(row => row.children[0]);
+  const [footer] = overlay.querySelectorAll('model-participant-footer');
+  const [feedback, add] = footer.children;
+  assert.equal(add.disabled, true);
+  for (const checkbox of [api, database]) {
+    checkbox.checked = true;
+    checkbox.dispatch('change');
+  }
+  add.click();
+  assert.match(feedback.textContent, /배치할 공간이 부족합니다/);
+  assert.deepEqual(diagram.elements, []);
+  assert.equal(h.named('snapshot').length, 0);
+  assert.equal(h.named('adoptView').length, 0);
+  assert.equal(h.modal(), overlay);
+  database.checked = false;
+  database.dispatch('change');
+  add.click();
+  assert.equal(h.named('snapshot').length, 1);
+  assert.deepEqual(diagram.elements.map(view => view.modelId), ['api']);
+  assert.equal(h.modal(), null);
+}
 console.log('model repository tests: ok');

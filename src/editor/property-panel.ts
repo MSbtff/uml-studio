@@ -24,7 +24,8 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   openRelationEndQuickEdit: ReturnType<QuickEditApi['create']>['openRelationEndQuickEdit'];
   switchDiagram(id: string, selection?: string[]): void;
   openC4Container(system: DiagramElement): void;
-  openModelRepository(): void;
+  openModelRepository(mode?: 'participants'): void;
+  setSelection(ids: string[]): void;
   openC4Component(container: DiagramElement): void;
   openC4Code(component: DiagramElement): void;
   c4ComponentFor(component: DiagramElement): { diagram: EditorDiagram; view: DiagramElement } | undefined;
@@ -124,6 +125,7 @@ function createPropertyPanelModule() {
   "switchDiagram",
   "openC4Container",
   "openModelRepository",
+  "setSelection",
   "openC4Component",
   "openC4Code",
   "c4ComponentFor",
@@ -213,6 +215,7 @@ function createPropertyPanelModule() {
       switchDiagram,
       openC4Container,
       openModelRepository,
+      setSelection,
       openC4Component,
       openC4Code,
       c4ComponentFor,
@@ -630,6 +633,99 @@ function createPropertyPanelModule() {
       button.addEventListener('click', onClick);
       row.appendChild(button);
       box.appendChild(row);
+    }
+
+    let selectedStepLabel: HTMLElement | null = null;
+
+    function dynamicStepLabel(relation: DiagramRelation) {
+      const name = relation.name?.trim() || uiLabel('Interaction', '상호작용');
+      return relation.c4Technology ? `${name} [${relation.c4Technology}]` : name;
+    }
+
+    function reorderDynamicStep(relation: DiagramRelation, next: number) {
+      const diagram = dg();
+      const interactions = c4Model.dynamicInteractions(diagram);
+      const index = interactions.indexOf(relation);
+      if (index < 0 || !Number.isInteger(next) || next < 0 || next >= interactions.length || next === index) return false;
+      snapshot();
+      interactions.splice(index, 1);
+      interactions.splice(next, 0, relation);
+      let interactionIndex = 0;
+      diagram.relations = diagram.relations.map(view => view.kind === 'c4interaction'
+        ? interactions[interactionIndex++] : view);
+      render(); renderProps();
+      return true;
+    }
+
+    function revealSelectedStep(box: HTMLElement, focus: boolean) {
+      const current = box.querySelector<HTMLButtonElement>('.c4-step-button[aria-current="step"]');
+      current?.scrollIntoView({ block: 'nearest' });
+      if (focus || !box.contains(document.activeElement)) current?.focus({ preventScroll: true });
+    }
+
+    function renderDynamicControls(box: HTMLElement, diagram: EditorDiagram, scrollTop: number) {
+      const controls = document.createElement('div');
+      controls.className = 'c4-dynamic-controls';
+      c4Action(controls, uiLabel('Add Participants', '참여자 추가'), () => openModelRepository('participants'));
+      const interactions = c4Model.dynamicInteractions(diagram);
+      box.prepend(controls);
+      if (!interactions.length) return;
+
+      const heading = sectionHeading(uiLabel('Interaction Steps', '상호작용 단계'));
+      const list = document.createElement('ol');
+      list.className = 'c4-step-list';
+      list.dataset.diagramId = diagram.id;
+      list.setAttribute('role', 'list');
+      list.setAttribute('aria-labelledby', heading.id);
+      const selectedIndex = interactions.findIndex(relation => relation.id === state.selectedId);
+      interactions.forEach((relation, index) => {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.className = 'c4-step-button';
+        button.type = 'button';
+        const number = document.createElement('strong');
+        number.textContent = `${index + 1}.`;
+        const summary = document.createElement('span');
+        summary.className = 'c4-step-summary';
+        const label = document.createElement('span');
+        label.className = 'c4-step-label';
+        label.textContent = dynamicStepLabel(relation);
+        const endpoints = document.createElement('small');
+        endpoints.className = 'c4-step-endpoints';
+        endpoints.textContent = `${byId(relation.from)?.name || '?'} → ${byId(relation.to)?.name || '?'}`;
+        summary.append(label, endpoints);
+        if (index === selectedIndex) {
+          button.setAttribute('aria-current', 'step');
+          selectedStepLabel = label;
+        }
+        button.append(number, summary);
+        button.addEventListener('click', () => {
+          if (relation.id === state.selectedId) return;
+          setSelection([relation.id]);
+          render(); renderProps();
+          revealSelectedStep(box, true);
+        });
+        item.appendChild(button);
+        list.appendChild(item);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'c4-step-actions';
+      for (const [offset, label] of [[-1, uiLabel('Move Earlier', '앞으로 이동')], [1, uiLabel('Move Later', '뒤로 이동')]] as const) {
+        const button = document.createElement('button');
+        button.className = 'prop-btn';
+        button.type = 'button';
+        button.textContent = label;
+        const next = selectedIndex + offset;
+        button.disabled = selectedIndex < 0 || next < 0 || next >= interactions.length;
+        button.addEventListener('click', () => {
+          const selected = interactions[selectedIndex];
+          if (selected && reorderDynamicStep(selected, next)) revealSelectedStep(box, false);
+        });
+        actions.appendChild(button);
+      }
+      controls.append(heading, list, actions);
+      list.scrollTop = scrollTop;
     }
 
     function renderC4Properties(box: HTMLElement, element: DiagramElement) {
@@ -1563,14 +1659,20 @@ function createPropertyPanelModule() {
             '전이 시 수행 · 예: save()',
           )));
         } else {
-          box.appendChild(propRow(uiLabel('Name', '이름'), textInput(r.name, v => r.name = v),
+          box.appendChild(propRow(uiLabel('Name', '이름'), textInput(r.name, value => {
+            r.name = value;
+            if (r.kind === 'c4interaction' && selectedStepLabel) selectedStepLabel.textContent = dynamicStepLabel(r);
+          }),
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
         if (r.kind === 'c4interaction' || (r.kind === 'c4relationship'
           && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment'))) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
-            textInput(r.c4Technology, value => { r.c4Technology = value; })));
+            textInput(r.c4Technology, value => {
+              r.c4Technology = value;
+              if (r.kind === 'c4interaction' && selectedStepLabel) selectedStepLabel.textContent = dynamicStepLabel(r);
+            })));
         }
         if (r.kind === 'c4interaction') {
           const diagram = dg();
@@ -1582,18 +1684,9 @@ function createPropertyPanelModule() {
           step.max = String(interactions.length);
           step.value = String(index + 1);
           step.addEventListener('change', () => {
-            const next = step.valueAsNumber - 1;
-            if (!Number.isInteger(next) || next < 0 || next >= interactions.length || next === index) {
+            if (!reorderDynamicStep(r, step.valueAsNumber - 1)) {
               step.value = String(index + 1);
-              return;
             }
-            snapshot();
-            interactions.splice(index, 1);
-            interactions.splice(next, 0, r);
-            let interactionIndex = 0;
-            diagram.relations = diagram.relations.map(relation => relation.kind === 'c4interaction'
-              ? interactions[interactionIndex++] : relation);
-            render(); renderProps();
           });
           box.appendChild(propRow(uiLabel('Step', '순서'), step));
         }
@@ -1915,8 +2008,11 @@ function createPropertyPanelModule() {
       const box = document.getElementById('props');
       if (!box) return undefined;
       const captured = capturePropertyFocus(box);
-      box.innerHTML = '';
       const diagram = dg();
+      const previousList = diagram.type === 'c4dynamic' ? box.querySelector<HTMLOListElement>('.c4-step-list') : null;
+      const stepsScrollTop = previousList?.dataset.diagramId === diagram.id ? previousList.scrollTop : 0;
+      box.innerHTML = '';
+      selectedStepLabel = null;
       if (!renderSelectionState(box)) {
         const id = state.selectedId;
         const element = byId(id);
@@ -1928,9 +2024,7 @@ function createPropertyPanelModule() {
         }
       }
       if (diagram.type === 'c4deployment') renderDeploymentEnvironment(box, diagram);
-      if (diagram.type === 'c4dynamic' && !state.selectedId && !state.selection?.length) {
-        c4Action(box, uiLabel('Add Participants', '참여자 추가'), openModelRepository);
-      }
+      if (diagram.type === 'c4dynamic') renderDynamicControls(box, diagram, stepsScrollTop);
       restorePropertyFocus(box, captured);
       return box;
     }
