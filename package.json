@@ -20,8 +20,8 @@
     "lint:py": "ruff check server.py tests",
     "format": "npm run format:js && npm run format:py",
     "format:check": "npm run format:js:check && npm run format:py:check",
-    "format:js": "prettier --write package.json package-lock.json playwright.config.mjs eslint.config.mjs prettier.config.mjs '.github/workflows/*.yml' 'tests/e2e/**/*.mjs' tsconfig.json 'packages/ddl-to-mermaid/*.json' 'packages/ddl-to-mermaid/*.mjs' 'packages/ddl-to-mermaid/{src,examples}/*.{cts,mjs}'",
-    "format:js:check": "prettier --check package.json package-lock.json playwright.config.mjs eslint.config.mjs prettier.config.mjs '.github/workflows/*.yml' 'tests/e2e/**/*.mjs' tsconfig.json 'packages/ddl-to-mermaid/*.json' 'packages/ddl-to-mermaid/*.mjs' 'packages/ddl-to-mermaid/{src,examples}/*.{cts,mjs}'",
+    "format:js": "prettier --write package.json package-lock.json playwright.config.mjs eslint.config.mjs prettier.config.mjs '.github/workflows/*.yml' 'tests/{e2e,render}/**/*.mjs' tsconfig.json 'packages/ddl-to-mermaid/*.json' 'packages/ddl-to-mermaid/*.mjs' 'packages/ddl-to-mermaid/{src,examples}/*.{cts,mjs}'",
+    "format:js:check": "prettier --check package.json package-lock.json playwright.config.mjs eslint.config.mjs prettier.config.mjs '.github/workflows/*.yml' 'tests/{e2e,render}/**/*.mjs' tsconfig.json 'packages/ddl-to-mermaid/*.json' 'packages/ddl-to-mermaid/*.mjs' 'packages/ddl-to-mermaid/{src,examples}/*.{cts,mjs}'",
     "format:py": "ruff format server.py tests",
     "format:py:check": "ruff format --check server.py tests",
     "test": "npm run test:unit && npm run test:server && npm run test:e2e",
@@ -36,7 +36,9 @@
     "pretest:e2e:headed": "npm run build",
     "test:e2e:headed": "playwright test --headed",
     "pretest:e2e:stability": "npm run build",
-    "test:e2e:stability": "playwright test --repeat-each=3"
+    "test:e2e:stability": "playwright test --repeat-each=3",
+    "pretest:c4-mermaid": "npm run build",
+    "test:c4-mermaid": "node --test tests/render/c4-mermaid.test.mjs"
   },
   "commitlint": {
     "extends": [

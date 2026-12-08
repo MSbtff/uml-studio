@@ -75,3 +75,41 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  c4-mermaid:
+    name: C4 Mermaid ${{ matrix.mermaid }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mermaid: ['11.17.1', '12.4.1']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install JavaScript dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Get Mermaid browser bundle
+        env:
+          MERMAID_VERSION: ${{ matrix.mermaid }}
+        run: |
+          bundle_dir="$(mktemp -d)"
+          archive="$(npm pack "mermaid@$MERMAID_VERSION" --ignore-scripts --silent --pack-destination "$bundle_dir")"
+          tar -xzf "$bundle_dir/$archive" -C "$bundle_dir" package/dist/mermaid.min.js
+          echo "MERMAID_BUNDLE=$bundle_dir/package/dist/mermaid.min.js" >> "$GITHUB_ENV"
+      - name: Render C4 exports
+        run: npm run test:c4-mermaid
+      - name: Upload C4 render artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: c4-mermaid-${{ matrix.mermaid }}-${{ github.run_attempt }}
+          path: tests/.runtime/c4-mermaid/
+          if-no-files-found: ignore
+          retention-days: 7
