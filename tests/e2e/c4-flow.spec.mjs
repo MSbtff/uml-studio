@@ -215,10 +215,8 @@ test('C4 preserves the original relationship after a pasted view is reconnected 
   await clickCanvasElement(page, system);
   await page.getByLabel('Name', { exact: true }).fill('Submits invoices');
 
-  await clickCanvasElement(page, person);
-  await page.keyboard.down('Shift');
-  await clickCanvasElement(page, system);
-  await page.keyboard.up('Shift');
+  await person.click();
+  await system.click({ modifiers: ['Shift'] });
   await page.locator('#toolbar [data-cmd="copy"]').click();
   await page.locator('#tabs .tab-add').click();
   await page.locator('#tab-menu').getByText('C4 System Context', { exact: true }).click();
