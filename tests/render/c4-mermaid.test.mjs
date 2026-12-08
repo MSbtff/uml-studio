@@ -69,7 +69,8 @@ function inspectSvg(svg) {
       }
       return closest;
     }, null)?.name;
-  const arrows = [...svg.querySelectorAll('line[marker-end], path[marker-end]')].map((arrow) => {
+  const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
+  const arrows = arrowElements.map((arrow) => {
     const matrix = arrow.getScreenCTM();
     const label = arrow.nextElementSibling;
     return {
@@ -85,6 +86,11 @@ function inspectSvg(svg) {
     participants,
     nodes,
     arrows,
+    relationshipTextBounds: arrowElements.flatMap((arrow) =>
+      [arrow.nextElementSibling, arrow.nextElementSibling?.nextElementSibling]
+        .filter((element) => element?.matches('text'))
+        .map(boundsOf),
+    ),
   };
 }
 
@@ -127,6 +133,19 @@ test('renders a Landscape with distinct internal and external systems and their 
     { from: 'Orders', to: 'Billing', label: 'Creates invoices', protocol: '[HTTPS]' },
     { from: 'Billing', to: 'Identity Provider', label: 'Signs in', protocol: '[OIDC]' },
   ]);
+  assert.equal(svg.relationshipTextBounds.length, 4);
+  for (const label of svg.relationshipTextBounds) {
+    assert.ok(
+      svg.participants.every(
+        ({ bounds }) =>
+          label.right <= bounds.left ||
+          label.left >= bounds.right ||
+          label.bottom <= bounds.top ||
+          label.top >= bounds.bottom,
+      ),
+      'Relationship labels must stay clear of the participant shapes',
+    );
+  }
 });
 
 test('renders an empty Dynamic scenario with its title and no participants or arrows', async () => {

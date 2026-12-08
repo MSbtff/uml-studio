@@ -47,6 +47,20 @@ const relation = (id, kind, from, to, extra) => ({
   ].join('\n'));
   delete diagram.elements[2].c4ContextFocus;
   assert.match(exportMermaid(diagram, models), /System\(c4_identity, "Identity Provider"/);
+  const landscape = {
+    ...diagram,
+    type: 'c4landscape',
+    name: 'Commerce Overview',
+    elements: [
+      diagram.elements[0],
+      { ...diagram.elements[1], c4External: true },
+      diagram.elements[2],
+    ],
+  };
+  const overview = exportMermaid(landscape, models);
+  assert.match(overview, /^C4Context\n  title Commerce Overview\n/);
+  assert.match(overview, /System_Ext\(c4_identity, "Identity Provider"/);
+  assert.match(overview, /UpdateRelStyle\(c4_e_1, c4_e_1_2, \$offsetY="-32", \$offsetX="-42"\)/);
 }
 
 assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements: [], relations: [] }, {}),

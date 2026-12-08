@@ -1303,7 +1303,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
   }
 
   function appendC4Relationships(
-    lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>, offsetLabels: boolean,
+    lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
+    labelOffsets?: { x?: number; y: number },
   ) {
     const relationships = new Map<string, { name: string; protocol: string }[]>();
     for (const relation of relations) {
@@ -1325,7 +1326,10 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         const label = group.map(({ name, protocol }) => [name, protocol && `[${protocol}]`].filter(Boolean).join(' '));
         lines.push(`  Rel(${pair}, "${c4MermaidText(label.filter(Boolean).join('\n'))}")`);
       }
-      if (offsetLabels) lines.push(`  UpdateRelStyle(${pair}, $offsetY="-32")`);
+      if (labelOffsets) {
+        const x = labelOffsets.x === undefined ? '' : `, $offsetX="${labelOffsets.x}"`;
+        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${labelOffsets.y}"${x})`);
+      }
     }
   }
 
@@ -1358,7 +1362,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }
     grouped.get(null)?.forEach(item => writeNode(item, '  '));
     if (lines.length === 2) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
-    appendC4Relationships(lines, diagram.relations, models, endpoints, true);
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { y: -32 });
     return lines.join('\n') + '\n';
   }
 
@@ -1399,7 +1403,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         ...(inside.length ? inside : [`    ${C4_DEFAULT_LAYOUT}`]), '  }');
     }
 
-    appendC4Relationships(lines, diagram.relations, models, endpoints, isComponent || isLandscape);
+    const labelOffsets = isLandscape ? { x: -42, y: -32 } : isComponent ? { y: -32 } : undefined;
+    appendC4Relationships(lines, diagram.relations, models, endpoints, labelOffsets);
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
   }
