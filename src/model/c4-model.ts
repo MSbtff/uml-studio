@@ -46,7 +46,7 @@ function createC4Model() {
   }
 
   function isC4Diagram(type: string) {
-    return type === 'c4context' || type === 'c4deployment' || type === 'c4dynamic' || !!diagramScope(type);
+    return type === 'c4landscape' || type === 'c4context' || type === 'c4deployment' || type === 'c4dynamic' || !!diagramScope(type);
   }
 
   function scopeBoundary<View extends { c4Boundary?: boolean }>(diagram: { type: string; elements: View[] }) {
@@ -102,13 +102,18 @@ function createC4Model() {
       || diagram.elements.find(view => view.kind === 'c4system');
   }
 
+  function isExternalSystem(type: string, view: { c4External?: boolean }, isContextFocus: boolean) {
+    return type === 'c4landscape' ? view.c4External === true : type !== 'c4context' || !isContextFocus;
+  }
+
   function updateScopedDiagramNames(diagrams: EditorDiagram[]) {
     diagrams.forEach(diagram => {
       if (!diagram.c4AutoName) return;
-      const boundary = scopeBoundary(diagram);
-      if (!boundary) return;
-      const name = String(boundary.name || uiText('(unnamed)', '(이름 없음)')).slice(0, 200);
-      if (diagram.type === 'c4code') diagram.name = uiText('{0} · Code', '{0} · 코드', name);
+      const scope = diagram.type === 'c4context' ? contextSystem(diagram) : scopeBoundary(diagram);
+      if (!scope) return;
+      const name = String(scope.name || uiText('(unnamed)', '(이름 없음)')).slice(0, 200);
+      if (diagram.type === 'c4context') diagram.name = uiText('{0} · Context', '{0} · 컨텍스트', name);
+      else if (diagram.type === 'c4code') diagram.name = uiText('{0} · Code', '{0} · 코드', name);
       else if (diagram.type === 'c4component') diagram.name = uiText('{0} · Components', '{0} · 컴포넌트', name);
       else diagram.name = uiText('{0} · Containers', '{0} · 컨테이너', name);
     });
@@ -281,7 +286,7 @@ function createC4Model() {
         throw new Error(uiText('Unsupported C4 element: {0}', '지원하지 않는 C4 요소: {0}', view.id));
       }
       if (view.c4ContextFocus) {
-        if (view.c4ContextFocus !== true || scope || kind !== 'c4system' || hasFocus) {
+        if (view.c4ContextFocus !== true || diagram.type !== 'c4context' || kind !== 'c4system' || hasFocus) {
           throw new Error(uiText('Invalid C4 context system: {0}', 'C4 Context의 중심 시스템이 올바르지 않습니다: {0}', view.id));
         }
         hasFocus = true;
@@ -311,7 +316,7 @@ function createC4Model() {
   }
 
   return {
-    diagramScope, scopeContainsKind, isC4Diagram, scopeBoundary, boundaryLabel, canPlaceScopedModel, contextSystem,
+    diagramScope, scopeContainsKind, isC4Diagram, scopeBoundary, boundaryLabel, canPlaceScopedModel, contextSystem, isExternalSystem,
     deploymentEnvironmentLabel, diagramDisplayName, deploymentTarget, deploymentNodeAt, updateScopedDiagramNames, layoutScopedViews,
     layoutDeploymentViews, isParticipantKind, isRelationshipEndpoint, isCodeRelationship, isDeploymentRelationship,
     isDynamicRelationship, dynamicInteractions, validateDiagram,

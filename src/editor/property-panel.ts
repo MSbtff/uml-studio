@@ -23,6 +23,7 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   relationEndAggregation: RelationRendererDependencies['relationEndAggregation'];
   openRelationEndQuickEdit: ReturnType<QuickEditApi['create']>['openRelationEndQuickEdit'];
   switchDiagram(id: string, selection?: string[]): void;
+  openC4Context(system: DiagramElement): void;
   openC4Container(system: DiagramElement): void;
   openModelRepository(mode?: 'participants'): void;
   setSelection(ids: string[]): void;
@@ -123,6 +124,7 @@ function createPropertyPanelModule() {
   "relationEndAggregation",
   "openRelationEndQuickEdit",
   "switchDiagram",
+  "openC4Context",
   "openC4Container",
   "openModelRepository",
   "setSelection",
@@ -213,6 +215,7 @@ function createPropertyPanelModule() {
       relationEndAggregation,
       openRelationEndQuickEdit,
       switchDiagram,
+      openC4Context,
       openC4Container,
       openModelRepository,
       setSelection,
@@ -765,6 +768,17 @@ function createPropertyPanelModule() {
             document.getElementById('canvas-wrap')?.focus();
           });
         }
+      } else if (element.kind === 'c4system' && diagram.type === 'c4landscape') {
+        const external = document.createElement('input');
+        external.type = 'checkbox';
+        external.checked = element.c4External === true;
+        external.addEventListener('change', () => {
+          snapshot();
+          element.c4External = external.checked;
+          render();
+        });
+        box.appendChild(propRow(uiLabel('External System', '외부 시스템'), external));
+        c4Action(box, uiLabel('Open System Context', '시스템 컨텍스트 열기'), () => openC4Context(element));
       } else if (element.kind === 'c4system' && diagram.type === 'c4context') {
         c4Action(box, uiLabel('Open Container Diagram', '컨테이너 다이어그램 열기'), () => openC4Container(element));
         if (c4Model.contextSystem(diagram) !== element) {
@@ -1667,7 +1681,7 @@ function createPropertyPanelModule() {
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
         if (r.kind === 'c4interaction' || (r.kind === 'c4relationship'
-          && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment'))) {
+          && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment' || dg().type === 'c4landscape'))) {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => {
               r.c4Technology = value;
@@ -2025,6 +2039,11 @@ function createPropertyPanelModule() {
       }
       if (diagram.type === 'c4deployment') renderDeploymentEnvironment(box, diagram);
       if (diagram.type === 'c4dynamic') renderDynamicControls(box, diagram, stepsScrollTop);
+      if (diagram.type === 'c4landscape') {
+        const controls = document.createElement('div');
+        c4Action(controls, uiLabel('Add Shared Views', '공유 뷰 추가'), () => openModelRepository('participants'));
+        box.prepend(controls);
+      }
       restorePropertyFocus(box, captured);
       return box;
     }

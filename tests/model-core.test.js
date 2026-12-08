@@ -331,6 +331,56 @@ const options = {
   assert.deepEqual(reopened.diagrams[1].relations.map(view => view.modelId), ['refund']);
 }
 
+{
+  const landscapeOptions = {
+    diagramTypes: ['c4landscape', 'c4context'],
+    elementKinds: ['c4person', 'c4system'],
+    relationKinds: ['c4relationship'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+      orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
+      provider: { id: 'provider', kind: 'c4system', name: 'Identity Provider' },
+      login: { id: 'login', kind: 'c4relationship', name: 'Signs in', c4Technology: 'OIDC' },
+    },
+    diagrams: [{
+      id: 'landscape', type: 'c4landscape', name: 'Commerce Landscape',
+      elements: [
+        { id: 'buyer-overview', modelId: 'buyer' },
+        { id: 'orders-overview', modelId: 'orders' },
+        { id: 'provider-overview', modelId: 'provider', c4External: true },
+      ],
+      relations: [{ id: 'overview-login', modelId: 'login', from: 'orders-overview', to: 'provider-overview' }],
+    }, {
+      id: 'provider-context', type: 'c4context', name: 'Identity Provider · Context', c4AutoName: true,
+      elements: [{ id: 'provider-focus', modelId: 'provider', c4ContextFocus: true }],
+      relations: [],
+    }],
+  };
+  assert.equal(validateProjectData(project, landscapeOptions), true);
+  for (const [mutate, error] of [
+    [data => { data.diagrams[0].elements[2].c4External = 'external'; }, /시스템 분류/],
+    [data => { data.diagrams[0].elements[0].c4External = true; }, /시스템 분류/],
+    [data => { data.diagrams[1].elements[0].c4External = true; }, /시스템 분류/],
+    [data => { data.diagrams[0].elements[1].c4ContextFocus = true; }, /중심 시스템/],
+  ]) {
+    const invalid = structuredClone(project);
+    mutate(invalid);
+    assert.throws(() => validateProjectData(invalid, landscapeOptions), error);
+  }
+  hydrateProject(project.diagrams, project.models, () => assert.fail('Landscape and Context must share models'));
+  project.diagrams[1].elements[0].name = 'SSO Platform';
+  updateScopedDiagramNames(project.diagrams);
+  assert.equal(project.diagrams[0].elements[2].name, 'SSO Platform');
+  const reopened = JSON.parse(stringifyProject(project));
+  assert.equal(validateProjectData(reopened, landscapeOptions), true);
+  assert.equal(reopened.diagrams[0].elements[2].c4External, true);
+  assert.equal(reopened.models.provider.c4External, undefined);
+  assert.equal(reopened.diagrams[1].name, 'SSO Platform · 컨텍스트');
+}
+
 function legacyProject() {
   return {
     version: 10,

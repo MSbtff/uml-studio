@@ -68,7 +68,7 @@ For a static preview, run `npm run preview` and open [http://127.0.0.1:8765](htt
 | UML structure                 | Class, Object, Package, Profile, Component, Deployment, Composite Structure                                |
 | UML behavior and interactions | Use Case, Activity, State Machine, Sequence, Communication, Timing, Interaction Overview, Information Flow |
 | SysML                         | Requirement, Block Definition, Internal Block, Parametric                                                  |
-| C4                            | System Context (L1), Container (L2), Component (L3), Code (L4), Deployment                                 |
+| C4                            | System Landscape, System Context (L1), Container (L2), Component (L3), Code (L4), Deployment, Dynamic       |
 | Other                         | ER Diagram, Data Flow Diagram, Mind Map                                                                    |
 
 - Use **Models** to place another view of an existing model on a diagram. Copies of class, interface, and enumeration views share the same underlying model, so a rename appears in every view.
@@ -90,6 +90,12 @@ In L3, select a component and choose **Open Code Diagram**. Its L4 boundary shar
 Choose **Mermaid** to export L4 as a `classDiagram` with the component as a namespace. Namespace labels require Mermaid 11.15 or later. An empty L4 export uses the component name as its title.
 
 For L1–L3, **Mermaid** exports the active diagram as native `C4Context` (L1), `C4Container` (L2), or `C4Component` (L3) source. The export includes scope boundaries, element descriptions, technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty boundary’s label and draws its outline once it contains an element. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
+
+### C4 system landscape
+
+Add a **C4 System Landscape** diagram for a view of the systems and people in an organization. Choose **Add Shared Views** to place existing C4 systems and people together, then use **Relationship** to connect them. Select a system and check **External System** to mark it as external on that landscape.
+
+Choose **Open System Context** on a system to open the L1 where it is the focus. If it has no focused L1, UML Studio creates one with the shared model. Save the project as JSON to preserve model references, external labels, and links between diagrams. **Mermaid** exports a `C4Context` diagram using `System` for internal systems and `System_Ext` for external systems.
 
 ### C4 deployment views
 

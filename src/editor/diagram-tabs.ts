@@ -89,7 +89,9 @@ function createDiagramTabsModule() {
     function addDiagram(type: string, owner?: DiagramElement) {
       const scope = c4Model.diagramScope(type);
       const ownerId = owner?.modelId;
-      if (scope && (!ownerId || state.models[ownerId]?.kind !== scope.boundaryKind)) return null;
+      const createContext = type === 'c4context' && !!owner;
+      const ownerKind = createContext ? 'c4system' : scope?.boundaryKind;
+      if (ownerKind && (!ownerId || state.models[ownerId]?.kind !== ownerKind)) return null;
       snapshot();
       const count = state.diagrams.filter(diagram => diagram.type === type).length;
       const diagram: EditorDiagram = {
@@ -111,14 +113,15 @@ function createDiagramTabsModule() {
         diagram.elements.push(frame);
         setSelection([frame.id]);
       }
-      if (scope) {
-        const boundary = adoptView({
-          id: uid(), kind: scope.boundaryKind, modelId: ownerId, c4Boundary: true,
-          x: 192, y: 72, w: 560, h: 360,
+      if (ownerKind) {
+        const view = adoptView({
+          id: uid(), kind: ownerKind, modelId: ownerId,
+          ...(createContext ? { c4ContextFocus: true, x: 336, y: 160, w: 0, h: 0 }
+            : { c4Boundary: true, x: 192, y: 72, w: 560, h: 360 }),
         });
         diagram.c4AutoName = true;
-        diagram.elements.push(boundary);
-        setSelection([boundary.id]);
+        diagram.elements.push(view);
+        setSelection([view.id]);
       }
       renderAll();
       return diagram;
@@ -134,19 +137,23 @@ function createDiagramTabsModule() {
       return true;
     }
 
-    function openC4Scope(type: 'c4container' | 'c4component' | 'c4code', owner: DiagramElement) {
+    function openC4Scope(type: 'c4context' | 'c4container' | 'c4component' | 'c4code', owner: DiagramElement) {
       if (!owner.modelId) return;
       for (const diagram of state.diagrams) {
         if (diagram.type !== type) continue;
-        const boundary = c4Model.scopeBoundary(diagram);
-        if (boundary?.modelId === owner.modelId) {
-          switchDiagram(diagram.id, [boundary.id]);
+        const view = type === 'c4context' ? c4Model.contextSystem(diagram) : c4Model.scopeBoundary(diagram);
+        if (view?.modelId === owner.modelId) {
+          switchDiagram(diagram.id, [view.id]);
           focusRenderedTab(diagram.id);
           return;
         }
       }
       const diagram = addDiagram(type, owner);
       if (diagram) focusRenderedTab(diagram.id);
+    }
+
+    function openC4Context(system: DiagramElement) {
+      openC4Scope('c4context', system);
     }
 
     function openC4Container(system: DiagramElement) {
@@ -406,6 +413,7 @@ function createDiagramTabsModule() {
     return Object.freeze({
       addDiagram,
       switchDiagram,
+      openC4Context,
       openC4Container,
       openC4Component,
       openC4Code,

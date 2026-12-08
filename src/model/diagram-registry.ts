@@ -26,6 +26,7 @@ function createDiagramRegistry() {
     component:  { label: 'Component Diagram', labelKo: '컴포넌트 다이어그램', code: 'CM', color: '#7b46d3' },
     deployment: { label: 'Deployment Diagram', labelKo: '배치 다이어그램', code: 'DP', color: '#3f7f7f' },
     erd:        { label: 'ER Diagram', labelKo: 'ER 다이어그램', code: 'ER', color: '#b3417a' },
+    c4landscape:{ label: 'C4 System Landscape', labelKo: 'C4 시스템 지도', code: 'SL', color: '#2f6775' },
     c4context:  { label: 'C4 System Context', labelKo: 'C4 시스템 컨텍스트', code: 'L1', color: '#225085' },
     c4container:{ label: 'C4 Container', labelKo: 'C4 컨테이너', code: 'L2', color: '#35739c', fromContext: true },
     c4component:{ label: 'C4 Component', labelKo: 'C4 컴포넌트', code: 'L3', color: '#457d9e', fromContext: true },
@@ -130,6 +131,10 @@ function createDiagramRegistry() {
     erd: {
       elements: ['entity', 'note'],
       relations: ['erd-11', 'erd-1n', 'erd-nm', 'notelink'],
+    },
+    c4landscape: {
+      elements: ['c4person', 'c4system', 'note'],
+      relations: ['c4relationship', 'notelink'],
     },
     c4context: {
       elements: ['c4person', 'c4system', 'note'],

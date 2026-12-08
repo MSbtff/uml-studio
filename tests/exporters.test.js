@@ -49,6 +49,9 @@ const relation = (id, kind, from, to, extra) => ({
   assert.match(exportMermaid(diagram, models), /System\(c4_identity, "Identity Provider"/);
 }
 
+assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements: [], relations: [] }, {}),
+  'C4Context\n  title Commerce ＃1\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
+
 {
   const diagram = {
     type: 'c4container',

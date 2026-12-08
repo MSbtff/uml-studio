@@ -109,6 +109,7 @@ const dependencies = {
   openRelationEndQuickEdit: noop,
   switchDiagram: noop,
   openC4Container: noop,
+  openC4Context: noop,
   openModelRepository: noop,
   setSelection: noop,
   openC4Component: noop,
