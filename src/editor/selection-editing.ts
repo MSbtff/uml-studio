@@ -18,6 +18,7 @@ function createSelectionEditingModule() {
   const REQUIRED_FUNCTIONS = Object.freeze([
     'adoptView',
     'byId',
+    'confirmAction',
     'descendantViews',
     'dg',
     'diagramAllowsElementKind',
@@ -34,6 +35,7 @@ function createSelectionEditingModule() {
     'setSelection',
     'snap',
     'snapshot',
+    'switchDiagram',
     'syncRelationModel',
     'uid',
   ] as const);
@@ -87,6 +89,7 @@ function createSelectionEditingModule() {
       (view: ImportedRelation): DiagramRelation;
     };
     byId: (id: string | null | undefined) => DiagramElement | null | undefined;
+    confirmAction: (message: string) => boolean;
     descendantViews: (id: string, diagram?: EditorDiagram) => DiagramElement[];
     dg: () => EditorDiagram;
     diagramAllowsElementKind: (type: string, kind: string | undefined) => boolean;
@@ -103,6 +106,7 @@ function createSelectionEditingModule() {
     setSelection: (ids: string[]) => void;
     snap: (value: number) => number;
     snapshot: () => void;
+    switchDiagram: (id: string) => boolean;
     syncRelationModel: (relation: DiagramRelation, diagram: EditorDiagram) => void;
     uid: () => string;
     state: { selection: string[]; selectedId: string | null; diagrams: EditorDiagram[]; models: DiagramModels };
@@ -127,6 +131,7 @@ function createSelectionEditingModule() {
     const {
       adoptView,
       byId,
+      confirmAction,
       descendantViews,
       dg,
       diagramAllowsElementKind,
@@ -143,6 +148,7 @@ function createSelectionEditingModule() {
       setSelection,
       snap,
       snapshot,
+      switchDiagram,
       syncRelationModel,
       uid,
       state,
@@ -429,10 +435,31 @@ function createSelectionEditingModule() {
       render(); renderProps();
     }
 
+    function modelDeletionImpact(diagram: EditorDiagram, modelIds: ReadonlySet<string>) {
+      const boundaryId = c4Model.scopeBoundary(diagram)?.modelId;
+      const removeDiagram = !!boundaryId && modelIds.has(boundaryId);
+      const removedViewIds = new Set<string>();
+      if (removeDiagram) return { diagram, removeDiagram, removedViewIds, removedRelations: new Set(diagram.relations) };
+      for (const view of diagram.elements) {
+        if (!modelIds.has(view.modelId || '')) continue;
+        removedViewIds.add(view.id);
+        descendantViews(view.id, diagram).forEach(child => removedViewIds.add(child.id));
+      }
+      diagram.elements.filter(view => view.kind === 'timeconstraint' && removedViewIds.has(view.constrainedViewId || ''))
+        .forEach(view => removedViewIds.add(view.id));
+      const touchesRemovedView = (relation: DiagramRelation) =>
+        modelIds.has(relation.modelId || '') || removedViewIds.has(relation.from) || removedViewIds.has(relation.to);
+      const removedConnectorIds = new Set(diagram.relations
+        .filter(relation => relation.kind === 'commconnector' && touchesRemovedView(relation))
+        .map(relation => relation.id));
+      const removedRelations = new Set(diagram.relations.filter(relation =>
+        touchesRemovedView(relation) || removedConnectorIds.has(relation.connectorId || '')));
+      return { diagram, removeDiagram, removedViewIds, removedRelations };
+    }
+
     function deleteFromModel() {
-      const selectedViews = state.diagrams
-        .flatMap(d => [...d.elements, ...d.relations])
-        .filter(v => state.selection.includes(v.id));
+      const active = dg();
+      const selectedViews = [...active.elements, ...active.relations].filter(view => state.selection.includes(view.id));
       const modelIds = new Set(selectedViews.map(v => v.modelId).filter(present));
       if (!modelIds.size) return;
       const models = Object.values(state.models);
@@ -441,45 +468,54 @@ function createSelectionEditingModule() {
           if (model.kind === kind && model.c4OwnerModelId && modelIds.has(model.c4OwnerModelId)) modelIds.add(model.id);
         }
       }
-      if (state.diagrams.some(diagram => {
-        const ownerId = c4Model.scopeBoundary(diagram)?.modelId;
-        return ownerId && modelIds.has(ownerId);
-      })) {
+      const impact = state.diagrams.map(diagram => modelDeletionImpact(diagram, modelIds))
+        .filter(change => change.removeDiagram || change.removedViewIds.size || change.removedRelations.size);
+      const removedDiagramIds = new Set(impact.filter(change => change.removeDiagram).map(change => change.diagram.id));
+      if (removedDiagramIds.size === state.diagrams.length) {
         flashStatus(uiText(
-          'Close the linked C4 diagram before deleting its scope model.',
-          '범위 모델을 삭제하려면 연결된 C4 다이어그램을 먼저 닫으세요',
+          'Keep at least one diagram in the project before deleting this model.',
+          '이 모델을 삭제하려면 프로젝트에 남겨둘 다이어그램이 하나 이상 필요합니다',
         ));
         return;
       }
+      if (impact.some(({ diagram }) => c4Model.isC4Diagram(diagram.type))) {
+        const relationshipCount = impact.reduce((sum, change) => sum + change.removedRelations.size, 0);
+        const details = impact.map(({ diagram, removeDiagram, removedRelations }) => {
+          const name = c4Model.diagramDisplayName(diagram)?.replace(/\s+/g, ' ').trim() || diagram.id;
+          const count = removedRelations.size;
+          const line = uiText('{0} · {1} relationship line{2}', '{0} · 관계선 {1}개', name, count, count === 1 ? '' : 's');
+          return removeDiagram ? uiText('{0} · Delete diagram', '{0} · 다이어그램 전체 삭제', line) : line;
+        }).join('\n');
+        if (!confirmAction(uiText(
+          'Delete {0} model{1} from the project?\n\n{2} affected diagram{3} · {4} relationship line{5} to remove\n\n{6}',
+          '프로젝트에서 모델 {0}개를 삭제할까요?\n\n영향받는 다이어그램 {2}개 · 삭제될 관계선 {4}개\n\n{6}',
+          modelIds.size, modelIds.size === 1 ? '' : 's', impact.length, impact.length === 1 ? '' : 's',
+          relationshipCount, relationshipCount === 1 ? '' : 's', details,
+        ))) return;
+      }
       snapshot();
       const relationModelIds = new Set<string>();
-      state.diagrams.forEach(d => {
-        const removedViewIds = new Set<string>();
-        d.elements.filter(e => modelIds.has(e.modelId || '')).forEach(root => {
-          removedViewIds.add(root.id);
-          descendantViews(root.id, d).forEach(child => removedViewIds.add(child.id));
+      for (const { diagram, removeDiagram, removedViewIds, removedRelations } of impact) {
+        if (!removeDiagram) {
+          diagram.elements = diagram.elements.filter(view => !removedViewIds.has(view.id));
+          diagram.relations = diagram.relations.filter(relation => !removedRelations.has(relation));
+        }
+        removedRelations.forEach(relation => {
+          if (relation.modelId) relationModelIds.add(relation.modelId);
         });
-        d.elements.filter(e => e.kind === 'timeconstraint' && removedViewIds.has(e.constrainedViewId || ''))
-          .forEach(e => removedViewIds.add(e.id));
-        d.elements = d.elements.filter(e => !removedViewIds.has(e.id));
-        const removedConnectorIds = new Set(d.relations
-          .filter(r => r.kind === 'commconnector' && (modelIds.has(r.modelId || '') || removedViewIds.has(r.from) || removedViewIds.has(r.to)))
-          .map(r => r.id));
-        d.relations = d.relations.filter(r => {
-          const remove = modelIds.has(r.modelId || '') || removedViewIds.has(r.from) || removedViewIds.has(r.to)
-            || removedConnectorIds.has(r.connectorId || '');
-          if (remove && r.modelId) relationModelIds.add(r.modelId);
-          return !remove;
-        });
-      });
+      }
+      if (removedDiagramIds.size) state.diagrams = state.diagrams.filter(diagram => !removedDiagramIds.has(diagram.id));
       if (relationModelIds.size) {
         state.diagrams.forEach(diagram => diagram.relations.forEach(view => {
           if (view.modelId) relationModelIds.delete(view.modelId);
         }));
       }
       [...modelIds, ...relationModelIds].forEach(id => delete state.models[id]);
-      setSelection([]);
-      renderAll();
+      if (removedDiagramIds.has(active.id)) switchDiagram(state.diagrams[0].id);
+      else {
+        setSelection([]);
+        renderAll();
+      }
       flashStatus(uiText('Deleted {0} models and their linked views from all diagrams.', '모델 {0}개와 모든 다이어그램의 연결된 뷰를 삭제했습니다', modelIds.size));
     }
 

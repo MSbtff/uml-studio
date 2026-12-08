@@ -24,7 +24,7 @@ function harness(overrides = {}) {
     selectedId: null,
     tool: 'select',
   };
-  const log = { status: [], render: [], snapshots: 0 };
+  const log = { status: [], render: [], snapshots: 0, confirmations: [], confirmResult: true };
   const dg = () => state.diagrams.find(d => d.id === state.activeId);
   const byId = id => dg().elements.find(e => e.id === id);
   const relById = id => dg().relations.find(r => r.id === id);
@@ -45,6 +45,10 @@ function harness(overrides = {}) {
       return view;
     },
     byId,
+    confirmAction: message => {
+      log.confirmations.push(message);
+      return log.confirmResult;
+    },
     descendantViews,
     dg,
     diagramAllowsElementKind: (type, kind) => !(type === 'class' && kind === 'lifeline'),
@@ -77,6 +81,13 @@ function harness(overrides = {}) {
     sequenceLifelineTop,
     snap,
     snapshot: () => { log.snapshots += 1; },
+    switchDiagram: id => {
+      state.activeId = id;
+      state.selection = [];
+      state.selectedId = null;
+      log.render.push('all');
+      return true;
+    },
     syncRelationModel: (relation, d) => {
       const model = state.models[relation.modelId];
       if (!model || !d) return;
@@ -501,8 +512,17 @@ assert.throws(() => create({}), /adoptView/);
     ],
     relations: [],
   };
+  const code = {
+    id: 'l4', type: 'c4code', name: 'Controller Code',
+    elements: [
+      view('controller-scope', 'c4component', { modelId: 'controller', c4Boundary: true }),
+      view('code-class', 'class', { parentId: 'controller-scope' }),
+    ],
+    relations: [],
+  };
+  models['model-code-class'] = { id: 'model-code-class', kind: 'class', name: 'OrderValidator' };
   const worker = { id: 'worker-l3', type: 'c4component', elements: [scope('worker-scope', 'worker')], relations: [] };
-  const h = harness({ diagram: l3, extraDiagrams: [l2, worker, context], models, deps: { diagramAllowsElementKind } });
+  const h = harness({ diagram: l3, extraDiagrams: [l2, worker, context, code], models, deps: { diagramAllowsElementKind } });
   h.state.selection = ['controller-view'];
   h.editing.copySelection();
   h.state.activeId = worker.id;
@@ -524,15 +544,55 @@ assert.throws(() => create({}), /adoptView/);
 
   h.state.activeId = context.id;
   h.state.selection = ['system'];
+  h.log.confirmResult = false;
+  const snapshotsBeforeDeletion = h.log.snapshots;
   h.editing.deleteFromModel();
   assert.ok(models.controller);
-  assert.match(h.log.status.at(-1), /연결된 C4 다이어그램을 먼저 닫으세요/);
-  h.state.diagrams = [context, l2];
+  assert.equal(h.log.snapshots, snapshotsBeforeDeletion);
+  assert.match(h.log.confirmations.at(-1), /다이어그램 전체 삭제/);
+  assert.match(h.log.confirmations.at(-1), /Controller Code · 관계선 0개 · 다이어그램 전체 삭제/);
+  h.log.confirmResult = true;
   h.editing.deleteFromModel();
+  assert.equal(h.log.snapshots, snapshotsBeforeDeletion + 1);
+  assert.deepEqual(h.state.diagrams.map(diagram => diagram.id), [l2.id, context.id]);
   assert.equal(models.api, undefined);
   assert.equal(models.controller, undefined);
   assert.equal(models[copied.modelId], undefined);
   assert.ok(models.foreign);
+  assert.ok(models['model-code-class']);
+}
+
+{
+  const scope = {
+    id: 'scoped', type: 'c4component', name: 'API Components',
+    elements: [view('api-scope', 'c4container', { c4Boundary: true, modelId: 'api' })],
+    relations: [],
+  };
+  const other = {
+    id: 'other', type: 'c4dynamic', name: 'Other',
+    elements: [view('api-scope', 'c4person', { modelId: 'buyer' })],
+    relations: [],
+  };
+  const h = harness({
+    diagram: scope,
+    models: {
+      api: { id: 'api', kind: 'c4container', name: 'API' },
+      buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+    },
+  });
+  h.state.selection = ['api-scope'];
+  h.editing.deleteFromModel();
+  assert.equal(h.log.snapshots, 0);
+  assert.equal(h.log.confirmations.length, 0);
+  assert.match(h.log.status.at(-1), /다이어그램이 하나 이상 필요합니다/);
+  h.state.diagrams.push(other);
+  h.editing.deleteFromModel();
+  assert.equal(h.state.activeId, other.id);
+  assert.deepEqual(h.state.diagrams, [other]);
+  assert.equal(h.state.models.api, undefined);
+  assert.equal(h.state.models.buyer.name, 'Buyer');
+  assert.equal(other.elements.length, 1);
+  assert.match(h.log.confirmations.at(-1), /영향받는 다이어그램 1개 · 삭제될 관계선 0개/);
 }
 
 {
