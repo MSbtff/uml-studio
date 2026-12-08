@@ -596,6 +596,27 @@ assert.throws(() => create({}), /adoptView/);
 }
 
 {
+  const partner = view('partner', 'c4system', { c4External: true });
+  const copiedLandscape = { id: 'second-landscape', type: 'c4landscape', elements: [], relations: [] };
+  const context = { id: 'context', type: 'c4context', elements: [], relations: [] };
+  const h = harness({
+    diagram: { id: 'landscape', type: 'c4landscape', elements: [partner], relations: [] },
+    extraDiagrams: [copiedLandscape, context],
+    models: { [partner.modelId]: { id: partner.modelId, kind: 'c4system', name: 'Partner' } },
+  });
+  h.state.selection = [partner.id];
+  h.editing.copySelection();
+  h.state.activeId = copiedLandscape.id;
+  h.editing.pasteClipboard();
+  h.state.activeId = context.id;
+  h.editing.pasteClipboard();
+  assert.equal(copiedLandscape.elements[0].modelId, partner.modelId);
+  assert.equal(copiedLandscape.elements[0].c4External, true);
+  assert.equal(context.elements[0].modelId, partner.modelId);
+  assert.equal(context.elements[0].c4External, undefined);
+}
+
+{
   const h = harness({
     diagram: { id: 'd1', type: 'class', name: 'D', relations: [], elements: [view('l', 'lifeline')] },
     models: { 'model-l': { id: 'model-l', kind: 'lifeline', name: 'L' } },

@@ -1163,8 +1163,9 @@ function createElementRendererModule() {
         return;
       }
       const diagram = currentDiagram();
-      const external = (e.kind === 'c4system' && (diagram.type !== 'c4context'
-        || c4Model.contextSystem(diagram)?.id !== e.id)) || (diagram.type === 'c4component' && e.kind === 'c4container');
+      const external = e.kind === 'c4system'
+        ? c4Model.isExternalSystem(diagram.type, e, diagram.type === 'c4context' && c4Model.contextSystem(diagram)?.id === e.id)
+        : diagram.type === 'c4component' && e.kind === 'c4container';
       const fill = external ? '#eef1f4' : ['c4container', 'c4component'].includes(e.kind) ? '#e5f3fa' : '#e4edff';
       const stroke = external ? '#586674' : '#315b89';
       const shape = { fill, stroke, 'stroke-width': 1.5 };

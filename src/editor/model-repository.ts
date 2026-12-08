@@ -199,8 +199,8 @@ function createModelRepositoryModule() {
       const deploymentNode = diagram.type === 'c4deployment' && model.kind === 'c4container'
         ? c4Model.deploymentTarget(diagram, state.selectedId) : undefined;
       const inside = deploymentNode || (code ? boundary : undefined);
-      if (!bounds && diagram.type === 'c4dynamic' && c4Model.isParticipantKind(model.kind)) {
-        bounds = findDynamicParticipantBounds(model, diagram.elements);
+      if (!bounds && (diagram.type === 'c4dynamic' || diagram.type === 'c4landscape') && c4Model.isParticipantKind(model.kind)) {
+        bounds = findParticipantBounds(model, diagram.elements);
         if (!bounds) return null;
       }
       if (!bounds && (outside || inside)) {
@@ -246,7 +246,7 @@ function createModelRepositoryModule() {
       return findC4ViewBounds(w, h, occupied, gap, gap, CANVAS_W, snapUp(boundary.y + boundary.h + gap));
     }
 
-    function findDynamicParticipantBounds(model: DiagramModel, occupied: DiagramBounds[]) {
+    function findParticipantBounds(model: DiagramModel, occupied: DiagramBounds[]) {
       const { minW, minH } = measure({ ...model, x: 0, y: 0, w: 0, h: 0 });
       const obstacles = occupied.map(view => ({ ...view, w: view.w + 128 }));
       const right = Math.min(CANVAS_W, Math.max(wrap.clientWidth / state.zoom, minW + 96));
@@ -371,7 +371,7 @@ function createModelRepositoryModule() {
 
     function addParticipants(ids: ReadonlySet<string>, modal: RepositoryModal, feedback: HTMLElement) {
       const diagram = dg();
-      if (diagram.type !== 'c4dynamic' || !ids.size) return;
+      if ((diagram.type !== 'c4dynamic' && diagram.type !== 'c4landscape') || !ids.size) return;
       const placed = new Set(diagram.elements.map(view => view.modelId));
       const occupied: DiagramBounds[] = [...diagram.elements];
       const placements = new Map<string, DiagramBounds>();
@@ -381,7 +381,7 @@ function createModelRepositoryModule() {
           feedback.textContent = uiText('A selected participant is no longer available.', '선택한 참여자 중 추가할 수 없는 모델이 있습니다.');
           return;
         }
-        const bounds = findDynamicParticipantBounds(model, occupied);
+        const bounds = findParticipantBounds(model, occupied);
         if (!bounds) {
           feedback.textContent = uiText('There is not enough room to place all selected participants.', '선택한 참여자를 모두 배치할 공간이 부족합니다.');
           return;
@@ -392,7 +392,7 @@ function createModelRepositoryModule() {
       snapshot();
       const views = [...placements].map(([id, bounds]) => createViewForModel(id, bounds)!);
       diagram.elements.push(...views);
-      setSelection(views.map(view => view.id));
+      setSelection(diagram.type === 'c4dynamic' ? views.map(view => view.id) : []);
       modal.close();
       renderAll();
     }
@@ -453,7 +453,8 @@ function createModelRepositoryModule() {
 
     function open(mode?: 'participants') {
       close(false);
-      const selectingParticipants = mode === 'participants' && dg().type === 'c4dynamic';
+      const landscape = dg().type === 'c4landscape';
+      const selectingParticipants = mode === 'participants' && (dg().type === 'c4dynamic' || landscape);
       const overlay = document.createElement('div');
       overlay.id = MODAL_ID;
       overlay.className = 'modal-overlay';
@@ -462,7 +463,9 @@ function createModelRepositoryModule() {
       const header = document.createElement('div');
       header.className = 'model-repository-header';
       const title = document.createElement('strong');
-      title.textContent = selectingParticipants ? uiLabel('Add Participants', '참여자 추가') : uiLabel('Project Models', '프로젝트 모델');
+      title.textContent = selectingParticipants
+        ? landscape ? uiLabel('Add Shared Views', '공유 뷰 추가') : uiLabel('Add Participants', '참여자 추가')
+        : uiLabel('Project Models', '프로젝트 모델');
       const closeButton = document.createElement('button'); closeButton.type = 'button'; closeButton.className = 'modal-close'; closeButton.textContent = '×';
       closeButton.title = uiText('Close', '닫기'); closeButton.setAttribute('aria-label', uiText('Close Project Models', '프로젝트 모델 닫기'));
       header.append(title, closeButton);
@@ -474,7 +477,7 @@ function createModelRepositoryModule() {
       const hint = document.createElement('div');
       hint.className = 'model-repository-hint';
       hint.textContent = selectingParticipants
-        ? uiText('Select models to place their shared views in this scenario.', '이 시나리오에 공유 뷰로 배치할 모델을 선택하세요.')
+        ? uiText('Select models to place their shared views in this diagram.', '이 다이어그램에 공유 뷰로 배치할 모델을 선택하세요.')
         : hintText();
       const footer = document.createElement('div');
       footer.className = 'model-participant-footer';

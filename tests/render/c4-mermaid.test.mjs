@@ -50,10 +50,11 @@ function inspectSvg(svg) {
     return rows?.length ? [...rows].map((row) => row.textContent).join(' ') : (element?.textContent.trim() ?? '');
   };
   const boundsOf = (element) => element.getBoundingClientRect().toJSON();
-  const participants = [...svg.querySelectorAll('.c4-name')].map((label) => ({
-    name: text(label),
-    bounds: boundsOf(label.closest('.label').parentElement),
-  }));
+  const participants = [...svg.querySelectorAll('.c4-name')].map((label) => {
+    const shape = label.closest('.label').parentElement;
+    const outline = shape.querySelector(':scope > .label-container');
+    return { name: text(label), bounds: boundsOf(shape), fill: outline ? getComputedStyle(outline).fill : '' };
+  });
   const nodes = [...svg.querySelectorAll('g')].flatMap((group) => {
     const title = group.querySelector(':scope > text');
     const boundary = group.querySelector(':scope > rect:not(.background)');
@@ -68,7 +69,8 @@ function inspectSvg(svg) {
       }
       return closest;
     }, null)?.name;
-  const arrows = [...svg.querySelectorAll('line[marker-end], path[marker-end]')].map((arrow) => {
+  const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
+  const arrows = arrowElements.map((arrow) => {
     const matrix = arrow.getScreenCTM();
     const label = arrow.nextElementSibling;
     return {
@@ -84,8 +86,67 @@ function inspectSvg(svg) {
     participants,
     nodes,
     arrows,
+    relationshipTextBounds: arrowElements.flatMap((arrow) =>
+      [arrow.nextElementSibling, arrow.nextElementSibling?.nextElementSibling]
+        .filter((element) => element?.matches('text'))
+        .map(boundsOf),
+    ),
   };
 }
+
+test('renders a Landscape with distinct internal and external systems and their relationships', async () => {
+  const models = {
+    buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+    orders: { id: 'orders', kind: 'c4system', name: 'Orders', c4Description: 'Places orders' },
+    billing: { id: 'billing', kind: 'c4system', name: 'Billing', c4Description: 'Issues invoices' },
+    identity: { id: 'identity', kind: 'c4system', name: 'Identity Provider', c4Description: 'Authenticates users' },
+    invoices: { id: 'invoices', kind: 'c4relationship', name: 'Creates invoices', c4Technology: 'HTTPS' },
+    login: { id: 'login', kind: 'c4relationship', name: 'Signs in', c4Technology: 'OIDC' },
+  };
+  const elements = [
+    { id: 'buyer', modelId: 'buyer' },
+    { id: 'orders', modelId: 'orders' },
+    { id: 'billing', modelId: 'billing' },
+    { id: 'identity', modelId: 'identity', c4External: true },
+  ];
+  const relations = [
+    { id: 'invoices', modelId: 'invoices', from: 'orders', to: 'billing' },
+    { id: 'login', modelId: 'login', from: 'billing', to: 'identity' },
+  ];
+  const svg = await renderExport(
+    'landscape',
+    { type: 'c4landscape', name: 'Commerce Landscape', elements, relations },
+    models,
+  );
+  assert.deepEqual(
+    svg.participants.map(({ name }) => name),
+    ['Buyer', 'Orders', 'Billing', 'Identity Provider'],
+  );
+  const fills = svg.participants.map(({ fill }) => fill);
+  assert.ok(fills[1] && fills[3]);
+  assert.equal(fills[1], fills[2]);
+  assert.notEqual(fills[1], fills[3]);
+  for (const label of ['Commerce Landscape', 'Places orders', 'Issues invoices', 'Authenticates users']) {
+    assert.ok(svg.labels.includes(label), `Expected rendered label ${label}`);
+  }
+  assert.deepEqual(svg.arrows, [
+    { from: 'Orders', to: 'Billing', label: 'Creates invoices', protocol: '[HTTPS]' },
+    { from: 'Billing', to: 'Identity Provider', label: 'Signs in', protocol: '[OIDC]' },
+  ]);
+  assert.equal(svg.relationshipTextBounds.length, 4);
+  for (const label of svg.relationshipTextBounds) {
+    assert.ok(
+      svg.participants.every(
+        ({ bounds }) =>
+          label.right <= bounds.left ||
+          label.left >= bounds.right ||
+          label.bottom <= bounds.top ||
+          label.top >= bounds.bottom,
+      ),
+      'Relationship labels must stay clear of the participant shapes',
+    );
+  }
+});
 
 test('renders an empty Dynamic scenario with its title and no participants or arrows', async () => {
   const svg = await renderExport(

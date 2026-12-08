@@ -717,6 +717,7 @@ const diagramTabs = UMLDiagramTabs.create(provide(UMLDiagramTabs));
 const {
   addDiagram,
   switchDiagram,
+  openC4Context,
   openC4Container,
   openC4Component,
   openC4Code,
@@ -725,7 +726,7 @@ const {
   c4ComponentFor,
   closeMenu: closeTabMenu,
 } = diagramTabs;
-register({ addDiagram, switchDiagram, openC4Container, openC4Component, openC4Code, c4ContextFor, c4ContainerFor, c4ComponentFor, closeTabMenu });
+register({ addDiagram, switchDiagram, openC4Context, openC4Container, openC4Component, openC4Code, c4ContextFor, c4ContainerFor, c4ComponentFor, closeTabMenu });
 
 register({ erdColumnEditor: UMLErdColumnEditor, relationEndEditor: UMLRelationEndEditor });
 const quickEdit = UMLQuickEdit.create(provide(UMLQuickEdit));

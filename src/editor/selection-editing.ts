@@ -337,6 +337,7 @@ function createSelectionEditingModule() {
       usable.forEach((source, index) => {
         const pasted = newEls[index];
         delete pasted.c4ContextFocus;
+        if (d.type !== 'c4landscape') delete pasted.c4External;
         if (c4Model.scopeContainsKind(d.type, pasted.kind)) pasted.parentId = boundary?.id;
         else if (!dynamic && source.parentId && idMap[source.parentId]) pasted.parentId = idMap[source.parentId];
         else if (deployment && pasted.kind === 'c4container') pasted.parentId = deploymentTarget;

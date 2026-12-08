@@ -122,6 +122,7 @@ const dependencies = {
   DIAGRAM_META: {
     class: { label: 'Class Diagram', color: '#111', code: 'CL' },
     sequence: { label: 'Sequence Diagram', color: '#222', code: 'SQ' },
+    c4context: { label: 'C4 System Context', color: '#225085', code: 'L1' },
     c4container: { label: 'C4 Container', color: '#35739c', code: 'L2', fromContext: true },
     c4component: { label: 'C4 Component', color: '#457d9e', code: 'L3', fromContext: true },
     c4code: { label: 'C4 Code', color: '#557f9b', code: 'L4', fromContext: true },
@@ -247,5 +248,27 @@ controller.openC4Code(worker);
 assert.equal(state.activeId, code.id);
 assert.deepEqual(state.selection, [componentBoundary.id]);
 assert.equal(snapshotCalls, beforeCodeReopen);
+
+const billing = { id: 'external-billing', modelId: 'm-billing', kind: 'c4system', name: 'Billing' };
+context.elements.push(billing);
+state.models[billing.modelId] = { ...billing, id: billing.modelId };
+controller.openC4Context(system);
+assert.equal(state.activeId, context.id);
+assert.deepEqual(state.selection, [system.id]);
+const beforeBillingContext = snapshotCalls;
+controller.openC4Context(billing);
+const billingContext = state.diagrams.at(-1);
+const billingFocus = billingContext.elements[0];
+assert.equal(billingContext.type, 'c4context');
+assert.equal(billingContext.c4AutoName, true);
+assert.equal(billingFocus.c4ContextFocus, true);
+assert.equal(billingFocus.modelId, billing.modelId);
+assert.equal(snapshotCalls, beforeBillingContext + 1);
+controller.switchDiagram(context.id);
+controller.openC4Context(billing);
+assert.equal(state.activeId, billingContext.id);
+assert.deepEqual(state.selection, [billingFocus.id]);
+assert.equal(snapshotCalls, beforeBillingContext + 1);
+assert.equal(controller.addDiagram('c4context', api), null);
 
 console.log('diagram tabs tests: ok');

@@ -945,6 +945,123 @@ test('C4 Dynamic adds participants in a batch and preserves edited scenario step
   await expect(relation('Request refund')).toContainText('1. Request refund [HTTPS]');
 });
 
+test('C4 Landscape shares existing systems, opens their own L1 diagrams, and reopens from JSON', async ({
+  studioPage: page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const tab = page.locator('#tabs .tab.active .tab-name');
+  const actor = (name) =>
+    canvas.locator('g[data-element-family="c4"]').filter({ has: page.getByText(name, { exact: true }) });
+  const openTab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  const openContext = props.getByRole('button', { name: 'Open System Context', exact: true });
+  const name = props.getByLabel('Name', { exact: true });
+  const description = props.getByLabel('Description', { exact: true });
+  const landscapeName = 'C4 System Landscape';
+
+  await addDiagram(page, 'C4 System Context');
+  await createCanvasElement(page, 'Person', { x: 24, y: 162 });
+  await renameSelectedElement(page, 'Buyer');
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'Orders');
+  await createCanvasElement(page, 'Software System', { x: 612, y: 170 });
+  await renameSelectedElement(page, 'Billing');
+  await expect(actor('Billing')).toContainText('External Software System');
+  await createCanvasElement(page, 'Software System', { x: 620, y: 368 });
+  await renameSelectedElement(page, 'Identity Provider');
+  await description.fill('Authenticates customers');
+
+  await addDiagram(page, landscapeName);
+  await props.getByRole('button', { name: 'Add Shared Views', exact: true }).click();
+  const repository = page.locator('#model-repository-modal');
+  for (const model of ['Buyer', 'Orders', 'Billing', 'Identity Provider']) {
+    await repository.getByRole('checkbox', { name: model, exact: true }).check();
+  }
+  await repository.getByRole('button', { name: 'Add Selected (4)', exact: true }).click();
+  await expect(canvas.locator('g[data-element-family="c4"]')).toHaveCount(4);
+  await expect(actor('Billing')).toContainText('Software System');
+  await expect(actor('Billing')).not.toContainText('External Software System');
+  await actor('Identity Provider').click();
+  const external = props.getByLabel('External System', { exact: true });
+  await external.check();
+  await expect(actor('Identity Provider')).toContainText('External Software System');
+
+  for (const [from, to, relationName, protocol] of [
+    ['Orders', 'Billing', 'Creates invoices', 'HTTPS'],
+    ['Billing', 'Identity Provider', 'Signs in', 'OIDC'],
+  ]) {
+    await clickTool(page, 'Relationship');
+    await actor(from).click();
+    await actor(to).click();
+    await name.fill(relationName);
+    await props.getByLabel('Technology / Protocol', { exact: true }).fill(protocol);
+  }
+  await actor('Orders').click();
+  await openContext.click();
+  await expect(tab).toHaveText('C4 System Context');
+  await expect(name).toHaveValue('Orders');
+  await openTab(landscapeName);
+  await actor('Billing').click();
+  await openContext.click();
+  await expect(tab).toHaveText('Billing · Context');
+  await expect(name).toHaveValue('Billing');
+  await renameSelectedElement(page, 'Billing Hub');
+  await expect(tab).toHaveText('Billing Hub · Context');
+  await openTab(landscapeName);
+  await expect(actor('Billing Hub')).toHaveCount(1);
+  await actor('Identity Provider').click();
+  await openContext.click();
+  await expect(tab).toHaveText('Identity Provider · Context');
+  await expect(actor('Identity Provider')).not.toContainText('External Software System');
+  await expect(description).toHaveValue('Authenticates customers');
+  await openTab(landscapeName);
+
+  const mermaid = await downloadFromToolbar(page, 'exportmermaid');
+  expect(mermaid.text).toMatch(/^C4Context\n  title C4 System Landscape\n/);
+  expect(mermaid.text).toMatch(/Person\(c4_\w+, "Buyer", ""\)/);
+  expect(mermaid.text).toMatch(/System\(c4_\w+, "Orders", ""\)/);
+  expect(mermaid.text).toMatch(/System\(c4_\w+, "Billing Hub", ""\)/);
+  expect(mermaid.text).toMatch(/System_Ext\(c4_\w+, "Identity Provider", "Authenticates customers"\)/);
+  expect(mermaid.text).toMatch(/Rel\(c4_\w+, c4_\w+, "Creates invoices", "HTTPS"\)/);
+  expect(mermaid.text).toMatch(/Rel\(c4_\w+, c4_\w+, "Signs in", "OIDC"\)/);
+  await testInfo.attach('c4-landscape.mmd', { body: mermaid.text, contentType: 'text/plain' });
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const { diagrams, models } = JSON.parse(backup.text);
+  const landscape = diagrams.find((diagram) => diagram.type === 'c4landscape');
+  const contexts = diagrams.filter((diagram) => diagram.type === 'c4context');
+  expect(contexts).toHaveLength(3);
+  const originalContext = contexts.find((diagram) => diagram.name === 'C4 System Context');
+  expect(landscape.elements.map(({ modelId }) => modelId).sort()).toEqual(
+    originalContext.elements.map(({ modelId }) => modelId).sort(),
+  );
+  for (const [label, isExternal] of [
+    ['Orders', false],
+    ['Billing Hub', false],
+    ['Identity Provider', true],
+  ]) {
+    const view = landscape.elements.find(({ modelId }) => models[modelId].name === label);
+    expect(view.c4External === true).toBe(isExternal);
+    expect(models[view.modelId].c4External).toBeUndefined();
+    const focus = contexts
+      .flatMap(({ elements }) => elements)
+      .filter(({ modelId, c4ContextFocus }) => modelId === view.modelId && c4ContextFocus);
+    expect(focus).toHaveLength(1);
+    expect(focus[0].c4External).toBeUndefined();
+  }
+
+  await reopenBackup(page, backup, landscapeName);
+  expect((await downloadFromToolbar(page, 'exportmermaid')).text).toBe(mermaid.text);
+  await expect(actor('Identity Provider')).toContainText('External Software System');
+  await actor('Billing Hub').click();
+  await openContext.click();
+  await expect(tab).toHaveText('Billing Hub · Context');
+  await expect(page.getByRole('tab', { name: 'Billing Hub · Context', exact: true })).toHaveCount(1);
+  await expect(name).toHaveValue('Billing Hub');
+});
+
 function sharedContainerProject() {
   const model = (id, kind, name, fields = {}) => ({ id, kind, name, ...fields });
   const element = (id, modelId, x, y, fields = {}) => ({ id, modelId, x, y, w: 192, h: 88, ...fields });

@@ -311,6 +311,10 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
           && !matchesOneOf(view.borderStyle, ['solid', 'dashed'])) {
           throw new Error(uiText('Invalid boundary border style: {0}', '경계 테두리 스타일이 올바르지 않습니다: {0}', view.id));
         }
+        if (view.c4External !== undefined
+          && (diagram.type !== 'c4landscape' || kind !== 'c4system' || typeof view.c4External !== 'boolean')) {
+          throw new Error(uiText('Invalid C4 Landscape system classification: {0}', 'C4 시스템 지도의 시스템 분류가 올바르지 않습니다: {0}', view.id));
+        }
         if ((version || 0) >= 11 && !referencedModel(view, models)) throw new Error(uiText(
           'Element model not found: {0}',
           '요소 모델을 찾을 수 없습니다: {0}',

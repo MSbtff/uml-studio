@@ -1243,6 +1243,11 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       .replace(/\r\n?|\n/g, '<br/>');
   }
 
+  function c4MermaidTitle(name?: string) {
+    return name?.replace(/\s+/g, ' ').trim()
+      .replace(/#/g, '＃').replace(/;/g, '；').replace(/</g, '＜').replace(/>/g, '＞');
+  }
+
   const C4_DEFAULT_LAYOUT = 'UpdateLayoutConfig($c4ShapeInRow="4")';
 
   function c4ExportModel(view: ExportView, models: DiagramModels) {
@@ -1269,8 +1274,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const participants = new Map(diagram.elements.map(view => [view.id, c4ExportModel(view, models)] as const)
       .filter(([, model]) => c4Model.isParticipantKind(model.kind)));
     const ids = makeIdMap(diagram.elements.filter(view => participants.has(view.id)), 'c4');
-    const title = diagram.name?.replace(/\s+/g, ' ').trim()
-      .replace(/#/g, '＃').replace(/;/g, '；').replace(/</g, '＜').replace(/>/g, '＞');
+    const title = c4MermaidTitle(diagram.name);
     const lines = ['C4Dynamic'];
     if (title) lines.push(`  title ${title}`);
     for (const [viewId, model] of participants) lines.push(`  ${c4MermaidParticipant(ids.get(viewId)!, model)}`);
@@ -1299,7 +1303,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
   }
 
   function appendC4Relationships(
-    lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>, offsetLabels: boolean,
+    lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
+    labelOffsets?: { x?: number; y: number },
   ) {
     const relationships = new Map<string, { name: string; protocol: string }[]>();
     for (const relation of relations) {
@@ -1321,7 +1326,10 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         const label = group.map(({ name, protocol }) => [name, protocol && `[${protocol}]`].filter(Boolean).join(' '));
         lines.push(`  Rel(${pair}, "${c4MermaidText(label.filter(Boolean).join('\n'))}")`);
       }
-      if (offsetLabels) lines.push(`  UpdateRelStyle(${pair}, $offsetY="-32")`);
+      if (labelOffsets) {
+        const x = labelOffsets.x === undefined ? '' : `, $offsetX="${labelOffsets.x}"`;
+        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${labelOffsets.y}"${x})`);
+      }
     }
   }
 
@@ -1354,29 +1362,33 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }
     grouped.get(null)?.forEach(item => writeNode(item, '  '));
     if (lines.length === 2) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
-    appendC4Relationships(lines, diagram.relations, models, endpoints, true);
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { y: -32 });
     return lines.join('\n') + '\n';
   }
 
   function exportC4Mermaid(diagram: EditorDiagram, models: DiagramModels) {
     const isContext = diagram.type === 'c4context';
+    const isLandscape = diagram.type === 'c4landscape';
+    const isOverview = isContext || isLandscape;
     const isComponent = diagram.type === 'c4component';
     const views = diagram.elements
       .map(view => ({ view, model: c4ExportModel(view, models) }))
       .filter(({ model }) => ['c4person', 'c4system'].includes(model.kind)
-        || (!isContext && model.kind === 'c4container') || (isComponent && model.kind === 'c4component'));
+        || (!isOverview && model.kind === 'c4container') || (isComponent && model.kind === 'c4component'));
     const ids = makeIdMap(views.map(({ view }) => view), 'c4');
     const systems = views.filter(({ model }) => model.kind === 'c4system');
     const focus = (systems.find(({ view }) => view.c4ContextFocus) ?? systems[0])?.view;
-    const boundary = !isContext ? views.find(({ view }) => view.c4Boundary) : undefined;
-    const lines = [isComponent ? 'C4Component' : isContext ? 'C4Context' : 'C4Container'];
+    const boundary = !isOverview ? views.find(({ view }) => view.c4Boundary) : undefined;
+    const lines = [isComponent ? 'C4Component' : isOverview ? 'C4Context' : 'C4Container'];
+    const title = isLandscape && c4MermaidTitle(diagram.name);
+    if (title) lines.push(`  title ${title}`);
     const inside: string[] = [];
     const endpoints = new Map<string, string>();
 
     for (const { view, model } of views) {
       if (view === boundary?.view) continue;
       const id = ids.get(view.id)!;
-      const statement = c4MermaidParticipant(id, model, !isContext || view !== focus);
+      const statement = c4MermaidParticipant(id, model, c4Model.isExternalSystem(diagram.type, view, view === focus));
       endpoints.set(view.id, id);
       if (boundary && view.parentId === boundary.view.id) inside.push(`    ${statement}`);
       else lines.push(`  ${statement}`);
@@ -1391,8 +1403,9 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         ...(inside.length ? inside : [`    ${C4_DEFAULT_LAYOUT}`]), '  }');
     }
 
-    appendC4Relationships(lines, diagram.relations, models, endpoints, isComponent);
-    if (lines.length === 1) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
+    const labelOffsets = isLandscape ? { x: -42, y: -32 } : isComponent ? { y: -32 } : undefined;
+    appendC4Relationships(lines, diagram.relations, models, endpoints, labelOffsets);
+    if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
   }
 
@@ -1410,7 +1423,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     if (diagram.type === 'erd') return exportErdMermaid(diagram, models);
     if (diagram.type === 'c4deployment') return exportC4DeploymentMermaid(diagram, models);
     if (diagram.type === 'c4dynamic') return exportC4DynamicMermaid(diagram, models);
-    if (['c4context', 'c4container', 'c4component'].includes(diagram.type)) return exportC4Mermaid(diagram, models);
+    if (['c4landscape', 'c4context', 'c4container', 'c4component'].includes(diagram.type)) return exportC4Mermaid(diagram, models);
     return exportFlowchartMermaid(diagram, models, onOmittedMarkers);
   }
 
