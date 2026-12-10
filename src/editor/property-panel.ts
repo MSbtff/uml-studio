@@ -790,13 +790,13 @@ function createPropertyPanelModule() {
             box.querySelector('button')?.focus();
           });
         }
-      } else if (element.c4Boundary) {
+      } else if (diagram.type === 'c4container' && element.c4Boundary) {
+        c4Action(box, uiLabel('Open System Context', '시스템 컨텍스트 열기'), () => {
+          openC4Context(element);
+          document.getElementById('canvas-wrap')?.focus();
+        });
         const context = c4ContextFor(element);
         if (context) {
-          c4Action(box, uiLabel('Open System Context', '시스템 컨텍스트 열기'), () => {
-            switchDiagram(context.diagram.id, [context.view.id]);
-            document.getElementById('canvas-wrap')?.focus();
-          });
           c4Action(box, uiLabel('Add Context Views', '컨텍스트 뷰 추가'), () => addC4ContextViews(context.diagram));
         }
       }

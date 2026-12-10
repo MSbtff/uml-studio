@@ -312,6 +312,76 @@ test('C4 adds shared context views in one undoable batch and reopens them from J
   await expect(addContextViews).toBeVisible();
 });
 
+test('C4 L2 opens and imports views from its own L1 before and after JSON restore', async ({ studioPage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await createEmptyProject(page);
+  await addDiagram(page, 'C4 System Context');
+  const canvas = page.locator('#canvas');
+  const props = page.locator('#props');
+  const activeTab = page.locator('#tabs .tab.active .tab-name');
+  const openContext = props.getByRole('button', { name: 'Open System Context', exact: true });
+  const openContainers = props.getByRole('button', { name: 'Open Container Diagram', exact: true });
+  const addContextViews = props.getByRole('button', { name: 'Add Context Views', exact: true });
+  const selectBoundary = () => canvas.click({ position: { x: 260, y: 96 } });
+
+  await createCanvasElement(page, 'Person', { x: 24, y: 162 });
+  await renameSelectedElement(page, 'Orders Buyer');
+  await createCanvasElement(page, 'Software System', { x: 320, y: 170 });
+  await renameSelectedElement(page, 'Orders');
+  const billing = await createCanvasElement(page, 'Software System', { x: 612, y: 170 });
+  await renameSelectedElement(page, 'Billing');
+  await expect(billing).toContainText('External Software System');
+  await openContainers.click();
+  await expect(activeTab).toHaveText('Billing · Containers');
+  await expect(addContextViews).toHaveCount(0);
+
+  const withoutContext = await downloadFromToolbar(page, 'save');
+  await reopenBackup(page, withoutContext, 'Billing · Containers');
+  await selectBoundary();
+  await expect(addContextViews).toHaveCount(0);
+  await openContext.click();
+  await expect(activeTab).toHaveText('Billing · Context');
+  await expect(props.getByLabel('Name', { exact: true })).toHaveValue('Billing');
+  await expect(canvas).not.toContainText('Orders Buyer');
+  const billingFocus = canvas
+    .locator('g[data-element-family="c4"]')
+    .filter({ has: page.getByText('Billing', { exact: true }) });
+  await expect(billingFocus).not.toContainText('External Software System');
+
+  await createCanvasElement(page, 'Person', { x: 24, y: 162 });
+  await renameSelectedElement(page, 'Billing Staff');
+  await createCanvasElement(page, 'Software System', { x: 612, y: 170 });
+  await renameSelectedElement(page, 'Tax Provider');
+  await billingFocus.click();
+  await openContainers.click();
+  await expect(activeTab).toHaveText('Billing · Containers');
+  await addContextViews.click();
+  for (const label of ['Billing Staff', 'Tax Provider']) await expect(canvas).toContainText(label);
+  await expect(canvas).not.toContainText('Orders Buyer');
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const { diagrams } = JSON.parse(backup.text);
+  const context = diagrams.find((diagram) => diagram.name === 'Billing · Context');
+  const containers = diagrams.find((diagram) => diagram.name === 'Billing · Containers');
+  expect(containers.elements.find((view) => view.c4Boundary).modelId).toBe(
+    context.elements.find((view) => view.c4ContextFocus).modelId,
+  );
+  expect(containers.elements.map((view) => view.modelId).sort()).toEqual(
+    context.elements.map((view) => view.modelId).sort(),
+  );
+
+  await reopenBackup(page, backup, 'Billing · Containers');
+  await selectBoundary();
+  await addContextViews.click();
+  await expect(canvas.locator('g[data-element-family="c4"]')).toHaveCount(3);
+  for (const label of ['Billing Staff', 'Tax Provider']) await expect(canvas).toContainText(label);
+  await expect(canvas).not.toContainText('Orders Buyer');
+  await openContext.click();
+  await expect(activeTab).toHaveText('Billing · Context');
+  await expect(page.getByRole('tab', { name: 'Billing · Context', exact: true })).toHaveCount(1);
+  await expect(props.getByLabel('Name', { exact: true })).toHaveValue('Billing');
+});
+
 test('C4 Mermaid downloads preserve context and container semantics', async ({ studioPage: page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 920 });
   await createEmptyProject(page);

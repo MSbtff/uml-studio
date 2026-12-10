@@ -201,7 +201,10 @@ assert.throws(() => create({}), err => {
   const diagram = { id: 'l2', type: 'c4container', elements: [boundary, note, existing], relations: [] };
   const context = {
     id: 'l1', type: 'c4context', name: 'ERP context',
-    elements: ['erp', 'employee', 'identity', 'employee', 'partner', 'note'].map(modelId => ({ modelId })),
+    elements: [
+      { modelId: 'erp', kind: 'c4system', c4ContextFocus: true },
+      ...['employee', 'identity', 'employee', 'partner', 'note'].map(modelId => ({ modelId })),
+    ],
     relations: [],
   };
   const models = {
@@ -212,8 +215,16 @@ assert.throws(() => create({}), err => {
     note: { id: 'note', kind: 'note' },
   };
   const h = harness({ diagram, models, deps: { CANVAS_W: 744, CANVAS_H: 544 } });
-  h.repo.addC4ContextViews({ ...context, elements: [{ modelId: 'partner' }] });
-  assert.equal(h.calls.length, 0, 'An unrelated context does not add views');
+  h.repo.addC4ContextViews({
+    ...context,
+    elements: [
+      { modelId: 'partner', kind: 'c4system', c4ContextFocus: true },
+      { modelId: 'erp', kind: 'c4system' },
+      { modelId: 'employee', kind: 'c4person' },
+    ],
+  });
+  assert.equal(h.calls.length, 0, 'A context where the boundary system is external does not add views');
+  assert.deepEqual(diagram.elements, [boundary, note, existing]);
 
   h.repo.addC4ContextViews(context);
   const added = diagram.elements.slice(3);
@@ -234,7 +245,10 @@ assert.throws(() => create({}), err => {
   const diagram = { id: 'l2', type: 'c4container', elements: [boundary], relations: [] };
   const context = {
     id: 'l1', type: 'c4context', name: 'ERP context',
-    elements: ['erp', 'a', 'b', 'c'].map(modelId => ({ modelId })),
+    elements: [
+      { modelId: 'erp', kind: 'c4system' },
+      ...['a', 'b', 'c'].map(modelId => ({ modelId })),
+    ],
     relations: [],
   };
   const models = {

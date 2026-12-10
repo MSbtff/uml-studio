@@ -276,7 +276,7 @@ function createModelRepositoryModule() {
       const diagram = dg();
       const boundary = c4Model.scopeBoundary(diagram);
       if (diagram.type !== 'c4container' || !boundary?.modelId || context.type !== 'c4context'
-        || !context.elements.some(view => view.modelId === boundary.modelId)) return;
+        || c4Model.contextSystem(context)?.modelId !== boundary.modelId) return;
 
       const placed = new Set(diagram.elements.map(view => view.modelId));
       const occupied: DiagramBounds[] = [...diagram.elements];

@@ -36,6 +36,8 @@ function createDiagramTabsModule() {
     'DIAGRAM_META',
   ] as const);
 
+  type C4ScopeDiagramType = 'c4context' | 'c4container' | 'c4component' | 'c4code';
+
   interface DiagramTabsDependencies {
     adoptView: (view: DiagramElement) => DiagramElement;
     clearLinking: () => void;
@@ -137,16 +139,21 @@ function createDiagramTabsModule() {
       return true;
     }
 
-    function openC4Scope(type: 'c4context' | 'c4container' | 'c4component' | 'c4code', owner: DiagramElement) {
+    function c4ScopeFor(type: C4ScopeDiagramType, owner: DiagramElement) {
       if (!owner.modelId) return;
       for (const diagram of state.diagrams) {
         if (diagram.type !== type) continue;
         const view = type === 'c4context' ? c4Model.contextSystem(diagram) : c4Model.scopeBoundary(diagram);
-        if (view?.modelId === owner.modelId) {
-          switchDiagram(diagram.id, [view.id]);
-          focusRenderedTab(diagram.id);
-          return;
-        }
+        if (view?.modelId === owner.modelId) return { diagram, view };
+      }
+    }
+
+    function openC4Scope(type: C4ScopeDiagramType, owner: DiagramElement) {
+      const scope = c4ScopeFor(type, owner);
+      if (scope) {
+        switchDiagram(scope.diagram.id, [scope.view.id]);
+        focusRenderedTab(scope.diagram.id);
+        return;
       }
       const diagram = addDiagram(type, owner);
       if (diagram) focusRenderedTab(diagram.id);
@@ -184,11 +191,7 @@ function createDiagramTabsModule() {
     }
 
     function c4ContextFor(system: DiagramElement) {
-      const contexts = state.diagrams.filter(diagram => diagram.type === 'c4context');
-      const diagram = contexts.find(candidate => c4Model.contextSystem(candidate)?.modelId === system.modelId)
-        || contexts.find(candidate => candidate.elements.some(view => view.modelId === system.modelId));
-      const view = diagram?.elements.find(candidate => candidate.modelId === system.modelId);
-      return diagram && view ? { diagram, view } : undefined;
+      return c4ScopeFor('c4context', system);
     }
 
     function deleteDiagram(diagram: EditorDiagram) {
