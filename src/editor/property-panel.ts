@@ -88,7 +88,9 @@ declare var UMLPropertyPanel: PropertyPanelApi;
 function createPropertyPanelModule() {
   const c4Model = globalThis.UMLC4Model
     ?? require('../model/c4-model.js') as C4ModelApi;
-  const { label: uiLabel, text: uiText } = globalThis.UMLLanguage
+  const { DIAGRAM_META } = globalThis.UMLDiagramRegistry
+    ?? require('../model/diagram-registry.js') as DiagramRegistryApi;
+  const { displayLabel, label: uiLabel, text: uiText } = globalThis.UMLLanguage
     ?? require('./language.js') as typeof UMLLanguage;
 
   const REQUIRED_FUNCTIONS = Object.freeze([
@@ -805,6 +807,62 @@ function createPropertyPanelModule() {
       }
     }
 
+    function selectUsageView(diagram: EditorDiagram, view: DiagramElement) {
+      if (dg().id !== diagram.id) {
+        switchDiagram(diagram.id, [view.id]);
+      } else if (state.selectedId !== view.id) {
+        setSelection([view.id]);
+        render();
+        renderProps();
+      }
+      const canvas = document.getElementById('canvas-wrap');
+      canvas?.querySelector(`#canvas g[data-id="${CSS.escape(view.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      canvas?.focus({ preventScroll: true });
+    }
+
+    function renderC4ModelUsage(box: HTMLElement, placements: { diagram: EditorDiagram; views: DiagramElement[] }[]) {
+      const section = document.createElement('div');
+      section.className = 'c4-model-usage';
+      const heading = sectionHeading(uiLabel('Used in', '사용처'));
+      const list = document.createElement('ul');
+      list.className = 'c4-model-usage-list';
+      list.setAttribute('role', 'list');
+      list.setAttribute('aria-labelledby', heading.id);
+
+      const activeId = dg().id;
+      for (const { diagram, views } of placements) {
+        const title = c4Model.diagramDisplayName(diagram);
+        const typeLabel = displayLabel(DIAGRAM_META[diagram.type as keyof typeof DIAGRAM_META]);
+        views.forEach((view, index) => {
+          const item = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'prop-btn';
+          button.textContent = title;
+          const nodeName = diagram.type === 'c4deployment'
+            ? diagram.elements.find(node => node.id === view.parentId)?.name
+            : undefined;
+          const location = nodeName || typeLabel;
+          const detail = [
+            location === title ? '' : location,
+            views.length > 1 ? uiLabel('View {0} of {1}', '뷰 {0}/{1}', index + 1, views.length) : '',
+          ].filter(Boolean).join(' · ');
+          if (detail) {
+            const caption = document.createElement('small');
+            caption.textContent = detail;
+            button.appendChild(caption);
+          }
+          if (activeId === diagram.id && view.id === state.selectedId) button.setAttribute('aria-current', 'true');
+          button.addEventListener('click', () => selectUsageView(diagram, view));
+          item.appendChild(button);
+          list.appendChild(item);
+        });
+      }
+
+      section.append(heading, list);
+      box.appendChild(section);
+    }
+
     function renderElementProperties(box: HTMLElement, e: DiagramElement) {
         const kind = document.createElement('span');
         kind.className = 'prop-kind';
@@ -814,7 +872,11 @@ function createPropertyPanelModule() {
         box.appendChild(kind);
         const usage = document.createElement('div');
         usage.className = 'prop-hint model-usage';
-        const viewCount = state.diagrams.reduce((n, d) => n + d.elements.filter(v => v.modelId === e.modelId).length, 0);
+        const placements = e.modelId ? state.diagrams.flatMap(diagram => {
+          const views = diagram.elements.filter(view => view.modelId === e.modelId);
+          return views.length ? [{ diagram, views }] : [];
+        }) : [];
+        const viewCount = placements.reduce((count, { views }) => count + views.length, 0);
         usage.textContent = uiLabel('Model {0} · {1} view{2}', '모델 {0} · 뷰 {1}개', e.modelId, viewCount, viewCount === 1 ? '' : 's');
         box.appendChild(usage);
     
@@ -823,6 +885,7 @@ function createPropertyPanelModule() {
         }
         if (['c4person', 'c4system', 'c4container', 'c4component', 'c4deploymentnode'].includes(e.kind)) {
           renderC4Properties(box, e);
+          if (viewCount > 1 && c4Model.isParticipantKind(e.kind)) renderC4ModelUsage(box, placements);
           return;
         }
         if (dg().type === 'package' && PACKAGE_CONTAINER_KINDS.has(e.kind)) {

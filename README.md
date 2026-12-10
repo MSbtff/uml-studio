@@ -113,6 +113,10 @@ Use **Interaction** to connect participants in execution order. Select a row in 
 
 **Mermaid** exports the active scenario as `C4Dynamic`. Repeated interactions in the same direction use additional aliases for the same participant so Mermaid renders every numbered arrow. The export substitutes full-width characters for `#`, `;`, `<`, and `>` in the scenario title for compatibility with Mermaid syntax. Choose **SVG** to retain the canvas layout.
 
+### Find shared C4 model views
+
+Select a shared C4 person, system, container, or component and look under **Used in** in Properties. Choose an entry to open its diagram and select the view. Deployment entries show the environment and deployment node. When a diagram uses the same model more than once, each view has its own entry.
+
 ### Delete shared C4 models
 
 Use **Delete View** to remove a placement and its attached lines from the active diagram. **Delete Model** shows the affected diagrams and the number of relationship lines that will be removed. The confirmation also identifies scoped C4 diagrams that will be deleted with their scope models. Confirm to apply the deletion across the project. **Undo** restores the models, views, and diagrams in one step, and **Redo** reapplies the deletion.
