@@ -50,38 +50,77 @@ function inspectSvg(svg) {
     return rows?.length ? [...rows].map((row) => row.textContent).join(' ') : (element?.textContent.trim() ?? '');
   };
   const boundsOf = (element) => element.getBoundingClientRect().toJSON();
+  const diagramType = svg.getAttribute('aria-roledescription');
+  const distanceToBounds = ({ x, y }, { left, top, right, bottom }) =>
+    Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0));
+  const nearestShape = (point, shapes) =>
+    shapes.reduce((closest, candidate) => {
+      if (!closest || distanceToBounds(point, candidate.bounds) < distanceToBounds(point, closest.bounds)) {
+        return candidate;
+      }
+      return closest;
+    }, null)?.name;
+  const arrowEndpoints = (arrow, shapes) => {
+    const matrix = arrow.getScreenCTM();
+    return {
+      from: nearestShape(arrow.getPointAtLength(0).matrixTransform(matrix), shapes),
+      to: nearestShape(arrow.getPointAtLength(arrow.getTotalLength()).matrixTransform(matrix), shapes),
+    };
+  };
+
+  if (diagramType === 'classDiagram') {
+    const classes = [...svg.querySelectorAll('g.nodes > g.node:has(.label-group)')].map((node) => ({
+      name: text(node.querySelector('.label-group')),
+      members: [...node.querySelectorAll('.members-group .nodeLabel, .methods-group .nodeLabel')].map(text),
+      bounds: boundsOf(node),
+    }));
+    const scopes = [...svg.querySelectorAll('g.cluster')].map((scope) => ({
+      name: text(scope.querySelector('.cluster-label')),
+      bounds: boundsOf(scope.querySelector(':scope > rect')),
+    }));
+    const arrows = [...svg.querySelectorAll('path[data-edge="true"]')].map((arrow) => {
+      const markerId = arrow.getAttribute('marker-end')?.match(/^url\(#(.+)\)$/)?.[1];
+      const marker = markerId && svg.getElementById(markerId);
+      return { ...arrowEndpoints(arrow, classes), marker: marker?.id };
+    });
+    return {
+      namespace: svg.namespaceURI,
+      diagramType,
+      title: text(svg.querySelector('.classDiagramTitleText')),
+      classes,
+      scopes,
+      arrows,
+      relationshipLabels: [...svg.querySelectorAll('span.edgeLabel')].map(text),
+    };
+  }
+
   const participants = [...svg.querySelectorAll('.c4-name')].map((label) => {
     const shape = label.closest('.label').parentElement;
     const outline = shape.querySelector(':scope > .label-container');
-    return { name: text(label), bounds: boundsOf(shape), fill: outline ? getComputedStyle(outline).fill : '' };
+    return {
+      name: text(label),
+      bounds: boundsOf(shape),
+      fill: outline ? getComputedStyle(outline).fill : '',
+      outline: outline?.localName,
+    };
   });
   const nodes = [...svg.querySelectorAll('g')].flatMap((group) => {
     const title = group.querySelector(':scope > text');
     const boundary = group.querySelector(':scope > rect:not(.background)');
     return title && boundary ? [{ name: text(title), bounds: boundsOf(boundary) }] : [];
   });
-  const distanceToBounds = ({ x, y }, { left, top, right, bottom }) =>
-    Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0));
-  const nearestParticipant = (point) =>
-    participants.reduce((closest, candidate) => {
-      if (!closest || distanceToBounds(point, candidate.bounds) < distanceToBounds(point, closest.bounds)) {
-        return candidate;
-      }
-      return closest;
-    }, null)?.name;
   const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
   const arrows = arrowElements.map((arrow) => {
-    const matrix = arrow.getScreenCTM();
     const label = arrow.nextElementSibling;
     return {
-      from: nearestParticipant(arrow.getPointAtLength(0).matrixTransform(matrix)),
-      to: nearestParticipant(arrow.getPointAtLength(arrow.getTotalLength()).matrixTransform(matrix)),
+      ...arrowEndpoints(arrow, participants),
       label: text(label),
       protocol: text(label?.nextElementSibling),
     };
   });
   return {
     namespace: svg.namespaceURI,
+    diagramType,
     labels: [...svg.querySelectorAll('text')].map(text),
     participants,
     nodes,
@@ -93,6 +132,178 @@ function inspectSvg(svg) {
     ),
   };
 }
+
+function findBounds(shapes, name) {
+  const matches = shapes.filter((shape) => shape.name === name);
+  assert.equal(matches.length, 1, `Expected exactly one rendered ${name}`);
+  return matches[0].bounds;
+}
+
+function inside(child, parent) {
+  return (
+    child.left > parent.left && child.right < parent.right && child.top > parent.top && child.bottom < parent.bottom
+  );
+}
+
+function separated(first, second) {
+  return (
+    first.right <= second.left || first.left >= second.right || first.bottom <= second.top || first.top >= second.bottom
+  );
+}
+
+test('renders L1 relationships with their arrow directions and protocols', async () => {
+  const models = {
+    buyer: { id: 'buyer', kind: 'c4person', name: '구매 담당자' },
+    identity: { id: 'identity', kind: 'c4system', name: 'Identity Provider' },
+    orders: { id: 'orders', kind: 'c4system', name: 'Orders', c4Description: '주문 처리\nRegional fulfillment' },
+    submit: { id: 'submit', kind: 'c4relationship', name: 'Checks out', c4Technology: 'HTTPS' },
+    authenticate: { id: 'authenticate', kind: 'c4relationship', name: 'Issues token', c4Technology: 'OIDC' },
+  };
+  const elements = [
+    { id: 'buyer', modelId: 'buyer' },
+    { id: 'orders', modelId: 'orders', c4ContextFocus: true },
+    { id: 'identity', modelId: 'identity' },
+  ];
+  const relations = [
+    { id: 'submit', modelId: 'submit', from: 'buyer', to: 'orders' },
+    { id: 'authenticate', modelId: 'authenticate', from: 'identity', to: 'orders' },
+  ];
+
+  const svg = await renderExport('l1-context', { type: 'c4context', elements, relations }, models);
+  assert.equal(svg.diagramType, 'c4');
+  assert.ok(svg.labels.includes('주문 처리 Regional fulfillment'));
+  assert.deepEqual(svg.arrows, [
+    { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
+    { from: 'Identity Provider', to: 'Orders', label: 'Issues token', protocol: '[OIDC]' },
+  ]);
+});
+
+test('renders L2 application and database inside their system boundary', async () => {
+  const models = {
+    orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
+    buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+    api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'TypeScript' },
+    db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database', c4Technology: 'PostgreSQL' },
+    write: { id: 'write', kind: 'c4relationship', name: 'Writes orders', c4Technology: 'SQL/TLS' },
+  };
+  const elements = [
+    { id: 'buyer', modelId: 'buyer' },
+    { id: 'system-boundary', modelId: 'orders', c4Boundary: true },
+    { id: 'api', modelId: 'api', parentId: 'system-boundary' },
+    { id: 'db', modelId: 'db', parentId: 'system-boundary' },
+  ];
+  const relations = [{ id: 'write', modelId: 'write', from: 'api', to: 'db' }];
+
+  const svg = await renderExport('l2-container', { type: 'c4container', elements, relations }, models);
+  const boundary = findBounds(svg.nodes, 'Orders');
+  assert.ok(svg.labels.includes('[SYSTEM]'));
+  for (const name of ['Orders API', 'Orders DB']) {
+    assert.ok(inside(findBounds(svg.participants, name), boundary), `${name} must render inside Orders`);
+  }
+  assert.equal(svg.participants.find(({ name }) => name === 'Orders API').outline, 'rect');
+  assert.equal(svg.participants.find(({ name }) => name === 'Orders DB').outline, 'path');
+  assert.ok(separated(findBounds(svg.participants, 'Buyer'), boundary), 'Buyer must render outside Orders');
+  assert.deepEqual(svg.arrows, [
+    { from: 'Orders API', to: 'Orders DB', label: 'Writes orders', protocol: '[SQL/TLS]' },
+  ]);
+});
+
+test('renders L3 components inside their container boundary and a sibling container outside it', async () => {
+  const models = {
+    api: {
+      id: 'api',
+      kind: 'c4container',
+      name: 'Orders API',
+      c4Technology: 'Node.js',
+      c4Description: 'Handles checkout',
+    },
+    db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database' },
+    controller: { id: 'controller', kind: 'c4component', name: 'Order Controller', c4Technology: 'Express' },
+    repository: { id: 'repository', kind: 'c4component', name: 'Order Repository', c4Technology: 'TypeScript' },
+    write: { id: 'write', kind: 'c4relationship', name: 'Stores orders', c4Technology: 'SQL/TLS' },
+  };
+  const elements = [
+    { id: 'db', modelId: 'db' },
+    { id: 'container-boundary', modelId: 'api', c4Boundary: true },
+    { id: 'controller', modelId: 'controller', parentId: 'container-boundary' },
+    { id: 'repository', modelId: 'repository', parentId: 'container-boundary' },
+  ];
+  const relations = [{ id: 'write', modelId: 'write', from: 'repository', to: 'db' }];
+
+  const svg = await renderExport('l3-component', { type: 'c4component', elements, relations }, models);
+  const boundary = findBounds(svg.nodes, 'Orders API');
+  for (const label of [
+    '[CONTAINER]',
+    'Node.js',
+    'Handles checkout',
+    '[Component: Express]',
+    '[Component: TypeScript]',
+  ]) {
+    assert.ok(svg.labels.includes(label), `Expected rendered label ${label}`);
+  }
+  for (const name of ['Order Controller', 'Order Repository']) {
+    assert.ok(inside(findBounds(svg.participants, name), boundary), `${name} must render inside Orders API`);
+  }
+  assert.ok(separated(findBounds(svg.participants, 'Orders DB'), boundary), 'Orders DB must render outside Orders API');
+  assert.deepEqual(svg.arrows, [
+    { from: 'Order Repository', to: 'Orders DB', label: 'Stores orders', protocol: '[SQL/TLS]' },
+  ]);
+});
+
+const engine = { id: 'engine', kind: 'c4component', name: 'Billing Engine' };
+const codeBoundary = { id: 'component-boundary', modelId: 'engine', c4Boundary: true };
+
+test('renders L4 classes in their component namespace with a directed dependency', async () => {
+  const models = {
+    engine,
+    service: {
+      id: 'service',
+      kind: 'class',
+      name: 'InvoiceService',
+      attributes: ['- currency: string'],
+      operations: ['+ total(): Money'],
+    },
+    repository: { id: 'repository', kind: 'interface', name: 'InvoiceRepository' },
+    dependency: { id: 'dependency', kind: 'dependency', name: 'stores' },
+  };
+  const elements = [
+    codeBoundary,
+    { id: 'service-view', modelId: 'service', parentId: codeBoundary.id },
+    { id: 'repository-view', modelId: 'repository', parentId: codeBoundary.id },
+  ];
+  const relations = [{ id: 'dependency-view', modelId: 'dependency', from: 'service-view', to: 'repository-view' }];
+
+  const svg = await renderExport('l4-code', { type: 'c4code', elements, relations }, models);
+  assert.equal(svg.diagramType, 'classDiagram');
+  const scope = findBounds(svg.scopes, 'Billing Engine');
+  assert.deepEqual(svg.classes.map(({ name }) => name).sort(), ['InvoiceRepository', 'InvoiceService']);
+  for (const { name, bounds } of svg.classes) {
+    assert.ok(inside(bounds, scope), `${name} must render inside Billing Engine`);
+  }
+  const service = svg.classes.find(({ name }) => name === 'InvoiceService');
+  assert.deepEqual(service.members, ['-string currency', '+total() : Money']);
+  assert.equal(svg.arrows.length, 1);
+  const [arrow] = svg.arrows;
+  assert.equal(arrow.from, 'InvoiceService');
+  assert.equal(arrow.to, 'InvoiceRepository');
+  assert.match(arrow.marker, /_classDiagram-dependencyEnd(?:-margin)?$/);
+  assert.deepEqual(svg.relationshipLabels, ['stores']);
+});
+
+test('renders an empty L4 with the component title and no classes, scopes, or relationships', async () => {
+  const svg = await renderExport(
+    'l4-empty-code',
+    { type: 'c4code', elements: [codeBoundary], relations: [] },
+    { engine },
+  );
+  assert.equal(svg.namespace, 'http://www.w3.org/2000/svg');
+  assert.equal(svg.diagramType, 'classDiagram');
+  assert.equal(svg.title, 'Billing Engine');
+  assert.deepEqual(svg.classes, []);
+  assert.deepEqual(svg.scopes, []);
+  assert.deepEqual(svg.arrows, []);
+  assert.deepEqual(svg.relationshipLabels, []);
+});
 
 test('renders a Landscape with distinct internal and external systems and their relationships', async () => {
   const models = {
@@ -136,13 +347,7 @@ test('renders a Landscape with distinct internal and external systems and their 
   assert.equal(svg.relationshipTextBounds.length, 4);
   for (const label of svg.relationshipTextBounds) {
     assert.ok(
-      svg.participants.every(
-        ({ bounds }) =>
-          label.right <= bounds.left ||
-          label.left >= bounds.right ||
-          label.bottom <= bounds.top ||
-          label.top >= bounds.bottom,
-      ),
+      svg.participants.every(({ bounds }) => separated(label, bounds)),
       'Relationship labels must stay clear of the participant shapes',
     );
   }
@@ -198,12 +403,6 @@ test('renders numbered Dynamic arrows and their protocols for repeated and rever
   );
 });
 
-function findBounds(shapes, name) {
-  const matches = shapes.filter((shape) => shape.name === name);
-  assert.equal(matches.length, 1, `Expected exactly one rendered ${name}`);
-  return matches[0].bounds;
-}
-
 test('renders Deployment instances within their nested nodes', async () => {
   const models = {
     vpc: { id: 'vpc', kind: 'c4deploymentnode', name: 'Production VPC', c4Technology: 'AWS' },
@@ -232,8 +431,6 @@ test('renders Deployment instances within their nested nodes', async () => {
   const cluster = findBounds(svg.nodes, 'API Cluster');
   const host = findBounds(svg.nodes, 'Database Host');
   const db = findBounds(svg.participants, 'Orders DB');
-  const inside = (child, parent) =>
-    child.left > parent.left && child.right < parent.right && child.top > parent.top && child.bottom < parent.bottom;
   assert.ok(inside(cluster, vpc), 'API Cluster must render inside Production VPC');
   const replicas = svg.participants.filter(({ name }) => name === 'Orders API');
   assert.equal(replicas.length, 2);
