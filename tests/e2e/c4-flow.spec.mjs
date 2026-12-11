@@ -1255,6 +1255,16 @@ test('C4 Landscape and L1 reuse directed relationships and keep their metadata a
     await expect(relationViews).toHaveCount(count);
     await expect(relationViews.filter({ hasText: 'Sends invoices [mTLS]' })).toHaveCount(1);
     await expect(relationViews.filter({ hasText: 'Confirms payment [gRPC]' })).toHaveCount(1);
+    const labels = relationViews
+      .locator('text')
+      .filter({ hasText: /Sends invoices \[mTLS\]|Confirms payment \[gRPC\]/ });
+    await expect(labels).toHaveCount(2);
+    const overlap = await labels.evaluateAll(([first, second]) => {
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    });
+    expect(overlap, `Opposite relationship labels overlap on ${tab}`).toBe(false);
     await expectNoCandidates();
   }
 });
