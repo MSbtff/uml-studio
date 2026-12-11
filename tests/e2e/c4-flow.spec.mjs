@@ -1306,6 +1306,74 @@ test('C4 shared model usage navigates to the exact view before and after JSON re
   await checkNavigation();
 });
 
+test('C4 usage labels follow edits without losing focus and links survive replica Undo', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const project = sharedContainerProject();
+  project.diagrams.find(({ id }) => id === 'l3').c4AutoName = true;
+  await reopenBackup(page, { filename: 'c4-usage-edits.json', text: JSON.stringify(project) }, 'Orders Containers');
+
+  const props = page.locator('#props');
+  const usage = props.getByRole('list', { name: 'Used in', exact: true });
+  const entry = (name) => usage.getByRole('button', { name, exact: true });
+  const current = usage.locator('button[aria-current="true"]');
+  const view = (id) => page.locator(`#canvas g[data-id="${id}"]`);
+  const tab = (id) => page.locator(`#tabs .tab[data-diagram-id="${id}"]`);
+  const selected = page.locator('#explorer [role="treeitem"][aria-selected="true"]');
+  const name = props.getByLabel('Name', { exact: true });
+  const environment = props.getByLabel('Environment', { exact: true });
+
+  await view('l2-api').click();
+  await expect(entry('Orders API · Components C4 Component')).toBeVisible();
+  await name.focus();
+  await name.evaluate((input) => input.setSelectionRange(6, 6));
+  await name.pressSequentially(' Core');
+  await expect(name).toHaveValue('Orders Core API');
+  await expect(tab('l3').locator('.tab-name')).toHaveText('Orders Core API · Components');
+  await expect(entry('Orders Core API · Components C4 Component')).toBeVisible();
+  await expect(entry('Orders API · Components C4 Component')).toHaveCount(0);
+  await expect(name).toBeFocused();
+  expect(await name.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([11, 11]);
+
+  const productionUsage = 'Orders Deployment · Production Production Cluster';
+  const stagingUsage = 'Orders Deployment · Staging Production Cluster';
+  await entry(`${productionUsage} · View 2 of 2`).click();
+  await expect(selected).toHaveAttribute('data-row-key', 'view:production-replica');
+  await environment.focus();
+  await environment.selectOption('staging');
+  await expect(tab('production').locator('.tab-name')).toHaveText('Orders Deployment · Staging');
+  await expect(current).toHaveAccessibleName(`${stagingUsage} · View 2 of 2`);
+  await expect(entry(`${stagingUsage} · View 1 of 2`)).toBeVisible();
+  await expect(entry(`${productionUsage} · View 2 of 2`)).toHaveCount(0);
+  await expect(environment).toBeFocused();
+
+  await environment.selectOption('production');
+  await expect(tab('production').locator('.tab-name')).toHaveText('Orders Deployment · Production');
+  await expect(current).toHaveAccessibleName(`${productionUsage} · View 2 of 2`);
+  await expect(environment).toBeFocused();
+
+  await page.locator('#toolbar [data-cmd="delete"]').click();
+  await expect(view('production-replica')).toHaveCount(0);
+  await tab('l2').click();
+  await view('l2-api').click();
+  await expect(usage.getByRole('button')).toHaveCount(5);
+  await expect(entry(`${productionUsage} · View 2 of 2`)).toHaveCount(0);
+  await entry(productionUsage).click();
+  await expect(selected).toHaveAttribute('data-row-key', 'view:production-api');
+
+  await page.locator('#toolbar [data-cmd="undo"]').click();
+  await expect(view('production-replica')).toHaveCount(1);
+  await tab('l2').click();
+  await view('l2-api').click();
+  await expect(usage.getByRole('button')).toHaveCount(6);
+  await entry(`${productionUsage} · View 2 of 2`).click();
+  await expect(tab('production')).toHaveAttribute('aria-selected', 'true');
+  await expect(selected).toHaveAttribute('data-row-key', 'view:production-replica');
+  await expect(view('production-replica')).toBeInViewport();
+  await expect(name).toHaveValue('Orders Core API');
+});
+
 test('C4 shared model deletion previews its impact and round-trips view, deleted, and restored states', async ({
   studioPage: page,
 }) => {

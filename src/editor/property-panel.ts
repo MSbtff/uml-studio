@@ -319,11 +319,15 @@ function createPropertyPanelModule() {
       }
       return row;
     }
-    function textInput(value: string | undefined, oninput: (value: string) => void) {
+    function textInput(value: string | undefined, oninput: (value: string) => void, afterRender?: () => void) {
       const i = document.createElement('input');
       i.type = 'text'; i.value = value || '';
       i.addEventListener('focus', () => snapshot());
-      i.addEventListener('input', () => { oninput(i.value); render(); });
+      i.addEventListener('input', () => {
+        oninput(i.value);
+        render();
+        afterRender?.();
+      });
       return i;
     }
     function textArea(value: string | undefined, oninput: (value: string) => void) {
@@ -820,6 +824,16 @@ function createPropertyPanelModule() {
       canvas?.focus({ preventScroll: true });
     }
 
+    function syncC4UsageLabels(box: HTMLElement) {
+      const labels = box.querySelectorAll<HTMLElement>('[data-c4-usage-diagram]');
+      if (!labels.length) return;
+      const names = new Map(state.diagrams.map(diagram => [diagram.id, c4Model.diagramDisplayName(diagram)]));
+      for (const label of labels) {
+        const name = names.get(label.dataset.c4UsageDiagram || '');
+        if (name !== undefined && name !== label.textContent) label.textContent = name;
+      }
+    }
+
     function renderC4ModelUsage(box: HTMLElement, placements: { diagram: EditorDiagram; views: DiagramElement[] }[]) {
       const section = document.createElement('div');
       section.className = 'c4-model-usage';
@@ -838,7 +852,10 @@ function createPropertyPanelModule() {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'prop-btn';
-          button.textContent = title;
+          const label = document.createElement('span');
+          label.dataset.c4UsageDiagram = diagram.id;
+          label.textContent = title;
+          button.appendChild(label);
           const nodeName = diagram.type === 'c4deployment'
             ? diagram.elements.find(node => node.id === view.parentId)?.name
             : undefined;
@@ -877,15 +894,17 @@ function createPropertyPanelModule() {
           return views.length ? [{ diagram, views }] : [];
         }) : [];
         const viewCount = placements.reduce((count, { views }) => count + views.length, 0);
+        const showC4Usage = viewCount > 1 && c4Model.isParticipantKind(e.kind);
         usage.textContent = uiLabel('Model {0} · {1} view{2}', '모델 {0} · 뷰 {1}개', e.modelId, viewCount, viewCount === 1 ? '' : 's');
         box.appendChild(usage);
     
         if (!NO_NAME_RENDER.has(e.kind) || e.kind === 'initial' || e.kind === 'final' || e.kind === 'forkbar') {
-          box.appendChild(propRow(uiLabel('Name', '이름'), textInput(e.name, v => e.name = v)));
+          const syncUsage = showC4Usage ? () => syncC4UsageLabels(box) : undefined;
+          box.appendChild(propRow(uiLabel('Name', '이름'), textInput(e.name, v => e.name = v, syncUsage)));
         }
         if (['c4person', 'c4system', 'c4container', 'c4component', 'c4deploymentnode'].includes(e.kind)) {
           renderC4Properties(box, e);
-          if (viewCount > 1 && c4Model.isParticipantKind(e.kind)) renderC4ModelUsage(box, placements);
+          if (showC4Usage) renderC4ModelUsage(box, placements);
           return;
         }
         if (dg().type === 'package' && PACKAGE_CONTAINER_KINDS.has(e.kind)) {
@@ -2077,6 +2096,7 @@ function createPropertyPanelModule() {
         snapshot();
         diagram.c4Environment = select.value === 'staging' ? 'staging' : 'production';
         render();
+        syncC4UsageLabels(box);
       });
       box.prepend(propRow(uiLabel('Environment', '환경'), select));
     }
