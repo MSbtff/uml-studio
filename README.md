@@ -97,6 +97,8 @@ Add a **C4 System Landscape** diagram for a view of the systems and people in an
 
 Choose **Open System Context** on a system to open the L1 where it is the focus. If it has no focused L1, UML Studio creates one with the shared model. Save the project as JSON to preserve model references, external labels, and links between diagrams. **Mermaid** exports a `C4Context` diagram using `System` for internal systems and `System_Ext` for external systems.
 
+In Landscape or L1, choose **Add Shared Relationships** in Properties to reuse a relationship between two models already on the diagram. Each relationship can be added once per diagram. Its direction follows the original relationship, and name and protocol changes appear in every view.
+
 ### C4 deployment views
 
 Add a **C4 Deployment** diagram and select **Production** or **Staging** in Properties. Each diagram represents one environment. Choose **Deployment Node** to place a node. Click inside an existing node to nest one under it.

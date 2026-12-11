@@ -78,6 +78,7 @@ const KIND_META = {
   block: { label: 'Block', color: '#777', icon: 'B' },
   fragment: { label: 'Fragment', color: '#666', icon: 'F' },
   mindnode: { label: 'Mind Node', color: '#555', icon: 'M' },
+  c4relationship: { label: 'Relationship', color: '#444', icon: '→' },
 };
 const REL_STYLE = { assoc: {}, transition: {} };
 
@@ -648,6 +649,63 @@ DERIVED_VIEW_KINDS.concat(['timingstate']).forEach(kind => {
   add.click();
   assert.equal(h.named('snapshot').length, 1);
   assert.deepEqual(diagram.elements.map(view => view.modelId), ['api']);
+  assert.equal(h.modal(), null);
+}
+{
+  const diagram = {
+    id: 'context',
+    type: 'c4context',
+    elements: [
+      { id: 'orders-copy', modelId: 'orders', kind: 'c4system', name: 'Orders' },
+      { id: 'orders-focus', modelId: 'orders', kind: 'c4system', name: 'Orders', c4ContextFocus: true },
+      { id: 'billing-view', modelId: 'billing', kind: 'c4system', name: 'Billing' },
+      { id: 'billing-copy', modelId: 'billing', kind: 'c4system', name: 'Billing' },
+      { id: 'identity-boundary', modelId: 'identity', kind: 'c4system', name: 'Identity', c4Boundary: true },
+    ],
+    relations: [{ id: 'already-present', modelId: 'existing' }],
+  };
+  const forward = { kind: 'c4relationship', fromModelId: 'orders', toModelId: 'billing' };
+  const models = {
+    existing: { ...forward, id: 'existing', name: 'Already placed' },
+    creates: { ...forward, id: 'creates', name: 'Creates invoices', c4Technology: 'HTTPS' },
+    checks: { ...forward, id: 'checks', name: 'Checks balances' },
+    callback: { ...forward, id: 'callback', name: 'Callback', fromModelId: 'billing', toModelId: 'orders' },
+    missing: { ...forward, id: 'missing', name: 'Not placed', toModelId: 'support' },
+    boundary: { ...forward, id: 'boundary', name: 'Boundary', toModelId: 'identity' },
+    self: { ...forward, id: 'self', name: 'Same endpoint', toModelId: 'orders' },
+    incomplete: { id: 'incomplete', kind: 'c4relationship', name: 'Missing source', toModelId: 'billing' },
+    step: { ...forward, id: 'step', kind: 'c4interaction', name: 'Dynamic step' },
+  };
+  const h = harness({ diagram, models });
+  h.repo.open('relationships');
+  assert.deepEqual(h.rows().map(rowName), ['Callback', 'Checks balances', 'Creates invoices']);
+  assert.deepEqual(h.rows().map(rowMeta), ['Billing → Orders', 'Orders → Billing', 'Orders → Billing · HTTPS']);
+  h.search().value = ' https ';
+  h.search().dispatch('input');
+  assert.deepEqual(h.rows().map(rowName), ['Creates invoices']);
+  const add = rowAction(h.rows()[0]);
+  assert.equal(add.textContent, 'Add Relationship');
+  add.click();
+  add.click();
+  assert.equal(h.modal(), null);
+  assert.equal(h.named('snapshot').length, 1);
+  assert.equal(h.named('renderAll').length, 1);
+  assert.deepEqual(h.state.selection, ['v1']);
+  assert.deepEqual(diagram.relations[1], {
+    id: 'v1', modelId: 'creates', kind: 'c4relationship', from: 'orders-focus', to: 'billing-view',
+  });
+  assert.deepEqual(h.named('adoptView')[0].args, [diagram.relations[1]]);
+  h.repo.open('relationships');
+  assert.deepEqual(h.rows().map(rowName), ['Callback', 'Checks balances']);
+  diagram.elements = [];
+  rowAction(h.rows()[0]).click();
+  assert.equal(diagram.relations.length, 2);
+  assert.equal(h.named('snapshot').length, 1);
+  h.search().dispatch('input');
+  assert.match(h.list().children[0].textContent, /일치하는 관계가 없습니다/);
+  h.repo.close();
+  diagram.type = 'c4dynamic';
+  assert.equal(h.repo.open('relationships'), undefined);
   assert.equal(h.modal(), null);
 }
 console.log('model repository tests: ok');
