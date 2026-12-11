@@ -1302,11 +1302,21 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     return [...lines, ...relationships, `  UpdateLayoutConfig($c4ShapeInRow="${shapesPerRow}")`].join('\n') + '\n';
   }
 
+  function estimateC4RelationshipTextWidth(lines: string[]) {
+    return Math.max(...lines.map(line => {
+      let width = 0;
+      for (const character of line) {
+        width += character === ' ' ? 4 : character.charCodeAt(0) < 128 ? 8 : 12;
+      }
+      return width;
+    }));
+  }
+
   function appendC4Relationships(
     lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
-    labelOffsets?: { x?: number; y: number },
+    labelLayout?: 'spaced' | { x?: number; y: number },
   ) {
-    const relationships = new Map<string, { name: string; protocol: string }[]>();
+    const relationships = new Map<string, { from: string; to: string; labels: { name: string; protocol: string }[] }>();
     for (const relation of relations) {
       const model = c4ExportModel(relation, models);
       const from = endpoints.get(relation.from);
@@ -1315,21 +1325,39 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const pair = `${from}, ${to}`;
       const entry = { name: model.name?.trim() ?? '', protocol: model.c4Technology ?? '' };
       const group = relationships.get(pair);
-      if (group) group.push(entry);
-      else relationships.set(pair, [entry]);
+      if (group) group.labels.push(entry);
+      else relationships.set(pair, { from, to, labels: [entry] });
     }
-    for (const [pair, group] of relationships) {
-      if (group.length === 1) {
-        const [{ name, protocol }] = group;
-        lines.push(`  Rel(${pair}, "${c4MermaidText(name)}", "${c4MermaidText(protocol)}")`);
-      } else {
-        const label = group.map(({ name, protocol }) => [name, protocol && `[${protocol}]`].filter(Boolean).join(' '));
-        lines.push(`  Rel(${pair}, "${c4MermaidText(label.filter(Boolean).join('\n'))}")`);
+
+    let shapeMargin = 0;
+    const placed = new Set<string>();
+    for (const [pair, { from, to, labels }] of relationships) {
+      const [{ name, protocol }] = labels;
+      const label = labels.length === 1 ? name : labels
+        .map(entry => [entry.name, entry.protocol && `[${entry.protocol}]`].filter(Boolean).join(' '))
+        .filter(Boolean).join('\n');
+      const technology = labels.length === 1 ? `, "${c4MermaidText(protocol)}"` : '';
+      lines.push(`  Rel(${pair}, "${c4MermaidText(label)}"${technology})`);
+
+      let offsets = labelLayout === 'spaced' ? undefined : labelLayout;
+      if (labelLayout === 'spaced' && (label || protocol)) {
+        const labelLines = label.split(/\r\n?|\n/);
+        const protocolLines = labels.length === 1 && protocol ? `[${protocol}]`.split(/\r\n?|\n/) : [];
+        const width = estimateC4RelationshipTextWidth([...labelLines, ...protocolLines]);
+        const extraHeight = (Math.max(labelLines.length, protocolLines.length) - 1) * 6;
+        const reverse = placed.has(`${to}, ${from}`);
+        offsets = { x: -Math.round(width / 2), y: reverse ? 66 + extraHeight : -81 - extraHeight };
+        shapeMargin = Math.max(shapeMargin, 100 + extraHeight, Math.ceil(width / 2) + 18);
+        placed.add(pair);
       }
-      if (labelOffsets) {
-        const x = labelOffsets.x === undefined ? '' : `, $offsetX="${labelOffsets.x}"`;
-        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${labelOffsets.y}"${x})`);
+      if (offsets) {
+        const x = offsets.x === undefined ? '' : `, $offsetX="${offsets.x}"`;
+        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${offsets.y}"${x})`);
       }
+    }
+
+    if (shapeMargin) {
+      lines.unshift('---', 'config:', '  c4:', `    c4ShapeMargin: ${shapeMargin}`, '---');
     }
   }
 
@@ -1403,8 +1431,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         ...(inside.length ? inside : [`    ${C4_DEFAULT_LAYOUT}`]), '  }');
     }
 
-    const labelOffsets = isLandscape ? { x: -42, y: -32 } : isComponent ? { y: -32 } : undefined;
-    appendC4Relationships(lines, diagram.relations, models, endpoints, labelOffsets);
+    const labelLayout = isLandscape ? { x: -42, y: -32 } : isComponent ? { y: -32 } : 'spaced';
+    appendC4Relationships(lines, diagram.relations, models, endpoints, labelLayout);
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
   }

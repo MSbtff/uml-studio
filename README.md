@@ -89,7 +89,7 @@ In L3, select a component and choose **Open Code Diagram**. Its L4 boundary shar
 
 Choose **Mermaid** to export L4 as a `classDiagram` with the component as a namespace. Namespace labels require Mermaid 11.15 or later. An empty L4 export uses the component name as its title.
 
-For L1–L3, **Mermaid** exports the active diagram as native `C4Context` (L1), `C4Container` (L2), or `C4Component` (L3) source. The export includes scope boundaries, element descriptions, technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. Mermaid displays an empty boundary’s label and draws its outline once it contains an element. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
+For L1–L3, **Mermaid** exports the active diagram as native `C4Context` (L1), `C4Container` (L2), or `C4Component` (L3) source. The export includes scope boundaries, element descriptions, technologies, and relationship protocols. Mermaid computes the layout and displays parallel relationships in the same direction on a single arrow. L1 and L2 exports adjust spacing to fit relationship labels and place labels for opposite directions on either side of the arrows. Mermaid displays an empty boundary’s label and draws its outline once it contains an element. The export converts straight double quotes to typographic quotes in labels. Use SVG to retain the canvas layout and notes.
 
 ### C4 system landscape
 
