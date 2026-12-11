@@ -1132,6 +1132,133 @@ test('C4 Landscape shares existing systems, opens their own L1 diagrams, and reo
   await expect(name).toHaveValue('Billing Hub');
 });
 
+test('C4 Landscape and L1 reuse directed relationships and keep their metadata after JSON restore', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const element = (id, modelId, x, y, fields = {}) => ({ id, modelId, x, y, w: 192, h: 88, ...fields });
+  const model = (id, kind, name, fields = {}) => ({ id, kind, name, ...fields });
+  const relation = (id, modelId, from, to) => ({ id, modelId, from, to });
+  const models = [
+    model('orders', 'c4system', 'Orders'),
+    model('billing', 'c4system', 'Billing'),
+    model('identity', 'c4system', 'Identity'),
+    model('invoice', 'c4relationship', 'Creates invoices', { c4Technology: 'HTTPS' }),
+    model('callback', 'c4relationship', 'Reports payment', { c4Technology: 'Webhook' }),
+    model('login', 'c4relationship', 'Signs in', { c4Technology: 'OIDC' }),
+  ];
+  const landscapeName = 'Systems Landscape';
+  const contextName = 'Orders Context';
+  const project = {
+    version: 30,
+    projectName: 'C4 Relationship Reuse',
+    activeId: 'landscape',
+    models: Object.fromEntries(models.map((entry) => [entry.id, entry])),
+    diagrams: [
+      {
+        id: 'landscape',
+        type: 'c4landscape',
+        name: landscapeName,
+        elements: [element('landscape-orders', 'orders', 120, 180), element('landscape-billing', 'billing', 630, 180)],
+        relations: [relation('landscape-callback', 'callback', 'landscape-billing', 'landscape-orders')],
+      },
+      {
+        id: 'context',
+        type: 'c4context',
+        name: contextName,
+        elements: [
+          element('context-orders', 'orders', 120, 180, { c4ContextFocus: true }),
+          element('context-billing', 'billing', 630, 180),
+          element('context-identity', 'identity', 120, 400),
+        ],
+        relations: [
+          relation('context-invoice', 'invoice', 'context-orders', 'context-billing'),
+          relation('context-login', 'login', 'context-orders', 'context-identity'),
+        ],
+      },
+    ],
+  };
+  await reopenBackup(page, { filename: 'relationship-reuse.json', text: JSON.stringify(project) }, landscapeName);
+  const props = page.locator('#props');
+  const picker = page.locator('#model-repository-modal');
+  const addShared = props.getByRole('button', { name: 'Add Shared Relationships', exact: true });
+  const protocol = props.getByLabel('Technology / Protocol', { exact: true });
+  const name = props.getByLabel('Name', { exact: true });
+  const relationViews = page.locator('#canvas g[data-rel]');
+  const openTab = (label) => page.getByRole('tab', { name: label, exact: true }).click();
+  const addRelationship = (label) => picker.getByRole('button', { name: label, exact: true });
+  const expectNoCandidates = async () => {
+    await addShared.click();
+    await expect(picker.getByText('No matching relationships.')).toBeVisible();
+    await expect(picker.getByRole('listitem')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+  };
+
+  await addShared.click();
+  await expect(picker.getByRole('listitem')).toHaveCount(1);
+  const search = picker.getByRole('searchbox', { name: 'Search by relationship, endpoint, or protocol' });
+  await expect(search).toBeFocused();
+  await search.fill('OIDC');
+  await expect(picker.getByText('No matching relationships.')).toBeVisible();
+  await search.fill('https');
+  await addRelationship('Add Relationship Creates invoices Orders → Billing · HTTPS').click();
+  await expect(picker).toHaveCount(0);
+  await expect(name).toHaveValue('Creates invoices');
+  await expect(protocol).toHaveValue('HTTPS');
+  await name.fill('Sends invoices');
+  await protocol.fill('mTLS');
+  await expect(relationViews).toHaveCount(2);
+  await expectNoCandidates();
+
+  await openTab(contextName);
+  await expect(relationViews.filter({ hasText: 'Sends invoices [mTLS]' })).toHaveCount(1);
+  await addShared.click();
+  await expect(picker.getByRole('listitem')).toHaveCount(1);
+  await addRelationship('Add Relationship Reports payment Billing → Orders · Webhook').click();
+  await expect(name).toHaveValue('Reports payment');
+  await expect(protocol).toHaveValue('Webhook');
+  await name.fill('Confirms payment');
+  await protocol.fill('gRPC');
+  await expect(relationViews).toHaveCount(3);
+  await expectNoCandidates();
+  await openTab(landscapeName);
+  await expect(relationViews.filter({ hasText: 'Confirms payment [gRPC]' })).toHaveCount(1);
+
+  const backup = await downloadFromToolbar(page, 'save');
+  const saved = JSON.parse(backup.text);
+  for (const [id, from, to, label, technology] of [
+    ['invoice', 'orders', 'billing', 'Sends invoices', 'mTLS'],
+    ['callback', 'billing', 'orders', 'Confirms payment', 'gRPC'],
+  ]) {
+    expect(saved.models[id]).toMatchObject({
+      name: label,
+      c4Technology: technology,
+      fromModelId: from,
+      toModelId: to,
+    });
+    const views = saved.diagrams.map((diagram) => {
+      const matches = diagram.relations.filter(({ modelId }) => modelId === id);
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toMatchObject({ from: `${diagram.id}-${from}`, to: `${diagram.id}-${to}` });
+      return matches[0].id;
+    });
+    expect(new Set(views).size).toBe(2);
+  }
+
+  await reopenBackup(page, backup, landscapeName);
+  for (const [tab, count] of [
+    [landscapeName, 2],
+    [contextName, 3],
+  ]) {
+    await openTab(tab);
+    await expect(relationViews).toHaveCount(count);
+    await expect(relationViews.filter({ hasText: 'Sends invoices [mTLS]' })).toHaveCount(1);
+    await expect(relationViews.filter({ hasText: 'Confirms payment [gRPC]' })).toHaveCount(1);
+    await expectNoCandidates();
+  }
+});
+
 function sharedContainerProject() {
   const model = (id, kind, name, fields = {}) => ({ id, kind, name, ...fields });
   const element = (id, modelId, x, y, fields = {}) => ({ id, modelId, x, y, w: 192, h: 88, ...fields });

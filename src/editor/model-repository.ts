@@ -85,8 +85,17 @@ function createModelRepositoryModule() {
 
   type UnhydratedView = Omit<DiagramElement, 'kind'> & { modelId: string };
 
+  interface SharedC4Relationship {
+    model: DiagramModel;
+    from: DiagramElement;
+    to: DiagramElement;
+  }
+
   interface ModelRepositoryDependencies {
-    adoptView: (view: DiagramElement | UnhydratedView) => DiagramElement;
+    adoptView: {
+      (view: DiagramElement | UnhydratedView): DiagramElement;
+      (view: DiagramRelation): DiagramRelation;
+    };
     createElement: (kind: string, x: number, y: number) => DiagramElement;
     diagramAllowsElementKind: (type: string, kind: string) => boolean;
     dg: () => EditorDiagram;
@@ -397,21 +406,74 @@ function createModelRepositoryModule() {
       renderAll();
     }
 
+    function sharedC4Relationships(diagram: EditorDiagram) {
+      const views = new Map<string, DiagramElement>();
+      for (const view of diagram.elements) {
+        if (!view.modelId || !c4Model.isRelationshipEndpoint(view.kind, view)) continue;
+        if (!views.has(view.modelId) || view.c4ContextFocus) views.set(view.modelId, view);
+      }
+      const placed = new Set(diagram.relations.map(view => view.modelId));
+      const matches: SharedC4Relationship[] = [];
+      for (const model of Object.values(state.models)) {
+        if (model.kind !== 'c4relationship' || placed.has(model.id) || !model.fromModelId || !model.toModelId) continue;
+        const from = views.get(model.fromModelId);
+        const to = views.get(model.toModelId);
+        if (from && to && from !== to) matches.push({ model, from, to });
+      }
+      return matches;
+    }
+
+    function addSharedC4Relationship(modelId: string, diagram: EditorDiagram, modal: RepositoryModal) {
+      if (dg() !== diagram) return;
+      const match = sharedC4Relationships(diagram).find(({ model }) => model.id === modelId);
+      if (!match) return;
+      snapshot();
+      const relation = adoptView({
+        id: uid(), modelId, kind: match.model.kind, from: match.from.id, to: match.to.id,
+      });
+      diagram.relations.push(relation);
+      setSelection([relation.id]);
+      modal.close({ restoreFocus: false });
+      renderAll();
+      wrap.focus?.({ preventScroll: true });
+    }
+
     let rowNameSequence = 0;
 
-    function buildRow(model: DiagramModel, modal: RepositoryModal, participants?: ParticipantSelection) {
+    function repositoryRow(model: DiagramModel, title: string, detail: string) {
       const row = document.createElement('div'); row.className = 'model-repository-row';
       row.setAttribute('role', 'listitem');
       const icon = document.createElement('span');
       icon.className = 'ex-icon'; icon.style.background = KIND_META[model.kind].color; icon.textContent = KIND_META[model.kind].icon;
       const info = document.createElement('div'); info.className = 'model-repository-info';
-      const name = document.createElement('div'); name.className = 'model-repository-name'; name.textContent = model.name || '(unnamed)';
+      const name = document.createElement('div'); name.className = 'model-repository-name'; name.textContent = title;
       name.id = `uml-model-row-${++rowNameSequence}`;
-      const count = viewCount(model.id);
-      const meta = document.createElement('div'); meta.className = 'model-repository-meta';
-      meta.textContent = uiLabel('{0} · {1} · {2} view{3}', '{0} · {1} · 뷰 {2}개', displayLabel(KIND_META[model.kind]), model.id, count, count === 1 ? '' : 's');
+      const meta = document.createElement('div'); meta.className = 'model-repository-meta'; meta.textContent = detail;
       info.append(name, meta);
       icon.setAttribute('aria-hidden', 'true');
+      return { row, icon, info, name, meta };
+    }
+
+    function buildRelationshipRow({ model, from, to }: SharedC4Relationship, diagram: EditorDiagram, modal: RepositoryModal) {
+      const endpoints = uiLabel('{0} → {1}', '{0} → {1}', from.name || from.modelId, to.name || to.modelId);
+      const detail = model.c4Technology ? `${endpoints} · ${model.c4Technology}` : endpoints;
+      const { row, icon, info, name, meta } = repositoryRow(model, model.name || uiLabel('Relationship', '관계'), detail);
+      meta.id = `${name.id}-endpoints`;
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.id = `${name.id}-action`;
+      action.className = 'model-repository-action';
+      action.textContent = uiLabel('Add Relationship', '관계 추가');
+      action.setAttribute('aria-labelledby', `${action.id} ${name.id} ${meta.id}`);
+      action.addEventListener('click', () => addSharedC4Relationship(model.id, diagram, modal));
+      row.append(icon, info, action);
+      return row;
+    }
+
+    function buildRow(model: DiagramModel, modal: RepositoryModal, participants?: ParticipantSelection) {
+      const count = viewCount(model.id);
+      const detail = uiLabel('{0} · {1} · {2} view{3}', '{0} · {1} · 뷰 {2}개', displayLabel(KIND_META[model.kind]), model.id, count, count === 1 ? '' : 's');
+      const { row, icon, info, name } = repositoryRow(model, model.name || '(unnamed)', detail);
       if (participants) {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -451,10 +513,13 @@ function createModelRepositoryModule() {
       return row;
     }
 
-    function open(mode?: 'participants') {
+    function open(mode?: 'participants' | 'relationships') {
+      const diagram = dg();
+      const landscape = diagram.type === 'c4landscape';
+      const selectingRelationships = mode === 'relationships';
+      if (selectingRelationships && !landscape && diagram.type !== 'c4context') return;
+      const selectingParticipants = mode === 'participants' && (diagram.type === 'c4dynamic' || landscape);
       close(false);
-      const landscape = dg().type === 'c4landscape';
-      const selectingParticipants = mode === 'participants' && (dg().type === 'c4dynamic' || landscape);
       const overlay = document.createElement('div');
       overlay.id = MODAL_ID;
       overlay.className = 'modal-overlay';
@@ -463,22 +528,29 @@ function createModelRepositoryModule() {
       const header = document.createElement('div');
       header.className = 'model-repository-header';
       const title = document.createElement('strong');
-      title.textContent = selectingParticipants
-        ? landscape ? uiLabel('Add Shared Views', '공유 뷰 추가') : uiLabel('Add Participants', '참여자 추가')
-        : uiLabel('Project Models', '프로젝트 모델');
+      title.textContent = selectingRelationships ? uiLabel('Add Shared Relationships', '공유 관계 추가')
+        : selectingParticipants ? landscape ? uiLabel('Add Shared Views', '공유 뷰 추가') : uiLabel('Add Participants', '참여자 추가')
+          : uiLabel('Project Models', '프로젝트 모델');
       const closeButton = document.createElement('button'); closeButton.type = 'button'; closeButton.className = 'modal-close'; closeButton.textContent = '×';
-      closeButton.title = uiText('Close', '닫기'); closeButton.setAttribute('aria-label', uiText('Close Project Models', '프로젝트 모델 닫기'));
+      closeButton.title = uiText('Close', '닫기');
+      closeButton.setAttribute('aria-label', selectingRelationships
+        ? uiText('Close Shared Relationships', '공유 관계 닫기') : uiText('Close Project Models', '프로젝트 모델 닫기'));
       header.append(title, closeButton);
       const search = document.createElement('input');
-      search.className = 'model-search'; search.type = 'search'; search.placeholder = uiText('Search by model name or type', '모델 이름 또는 종류 검색');
-      search.setAttribute('aria-label', uiText('Search by model name or type', '모델 이름 또는 종류 검색'));
+      const searchLabel = selectingRelationships
+        ? uiText('Search by relationship, endpoint, or protocol', '관계 이름, 연결 대상 또는 프로토콜 검색')
+        : uiText('Search by model name or type', '모델 이름 또는 종류 검색');
+      search.className = 'model-search'; search.type = 'search'; search.placeholder = searchLabel;
+      search.setAttribute('aria-label', searchLabel);
       const list = document.createElement('div'); list.className = 'model-repository-list';
       list.setAttribute('aria-live', 'polite');
       const hint = document.createElement('div');
       hint.className = 'model-repository-hint';
-      hint.textContent = selectingParticipants
-        ? uiText('Select models to place their shared views in this diagram.', '이 다이어그램에 공유 뷰로 배치할 모델을 선택하세요.')
-        : hintText();
+      hint.textContent = selectingRelationships
+        ? uiText('Both endpoint models must already be in this diagram.', '관계의 양쪽 모델이 이 다이어그램에 이미 배치되어 있어야 합니다.')
+        : selectingParticipants
+          ? uiText('Select models to place their shared views in this diagram.', '이 다이어그램에 공유 뷰로 배치할 모델을 선택하세요.')
+          : hintText();
       const footer = document.createElement('div');
       footer.className = 'model-participant-footer';
       const feedback = document.createElement('span');
@@ -497,21 +569,32 @@ function createModelRepositoryModule() {
 
       const renderList = () => {
         list.textContent = '';
-        const matches = browsableModels(search.value);
-        const placed = participants && new Set(dg().elements.map(view => view.modelId));
-        const models = placed ? matches.filter(model =>
-          c4Model.isParticipantKind(model.kind) && !placed.has(model.id) && canPlaceModel(model)) : matches;
-        if (!models.length) {
+        let rows: HTMLElement[];
+        if (selectingRelationships) {
+          const query = search.value.trim().toLowerCase();
+          rows = sharedC4Relationships(diagram)
+            .filter(({ model, from, to }) =>
+              [model.name, from.name, to.name, model.c4Technology].join(' ').toLowerCase().includes(query))
+            .sort((a, b) => (a.model.name || '').localeCompare(b.model.name || ''))
+            .map(relationship => buildRelationshipRow(relationship, diagram, modal));
+        } else {
+          const matches = browsableModels(search.value);
+          const placed = participants && new Set(dg().elements.map(view => view.modelId));
+          const models = placed ? matches.filter(model =>
+            c4Model.isParticipantKind(model.kind) && !placed.has(model.id) && canPlaceModel(model)) : matches;
+          rows = models.map(model => buildRow(model, modal, participants));
+        }
+        if (!rows.length) {
           list.removeAttribute('role'); list.removeAttribute('aria-label');
-          const empty = document.createElement('div'); empty.className = 'model-repository-empty'; empty.textContent = uiText(
-            'No matching models.',
-            '일치하는 모델이 없습니다.',
-          );
+          const empty = document.createElement('div'); empty.className = 'model-repository-empty';
+          empty.textContent = selectingRelationships ? uiText('No matching relationships.', '일치하는 관계가 없습니다.')
+            : uiText('No matching models.', '일치하는 모델이 없습니다.');
           list.appendChild(empty); return;
         }
         list.setAttribute('role', 'list');
-        list.setAttribute('aria-label', uiText('Models: {0}', '모델 {0}개', models.length));
-        models.forEach(model => list.appendChild(buildRow(model, modal, participants)));
+        list.setAttribute('aria-label', selectingRelationships
+          ? uiText('Relationships: {0}', '관계 {0}개', rows.length) : uiText('Models: {0}', '모델 {0}개', rows.length));
+        rows.forEach(row => list.appendChild(row));
       };
       search.addEventListener('input', renderList);
       dialog.append(header, search, hint, list);
