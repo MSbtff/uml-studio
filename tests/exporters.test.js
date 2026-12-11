@@ -38,11 +38,17 @@ const relation = (id, kind, from, to, extra) => ({
   };
 
   assert.equal(exportMermaid(diagram, models), [
+    '---',
+    'config:',
+    '  c4:',
+    '    c4ShapeMargin: 100',
+    '---',
     'C4Context',
     '  Person(c4_e_1, "구매 담당자", "First line<br/>Second line")',
     '  System_Ext(c4_identity, "Identity Provider", "")',
     '  System(c4_e_1_2, "ERP", "Handles billing & approvals")',
     '  Rel(c4_e_1, c4_e_1_2, "Signs in", "HTTPS")',
+    '  UpdateRelStyle(c4_e_1, c4_e_1_2, $offsetY="-81", $offsetX="-30")',
     '',
   ].join('\n'));
   delete diagram.elements[2].c4ContextFocus;
@@ -91,6 +97,11 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
   };
 
   assert.equal(exportMermaid(diagram, {}), [
+    '---',
+    'config:',
+    '  c4:',
+    '    c4ShapeMargin: 106',
+    '---',
     'C4Container',
     '  Person(c4_person, "Employee", "")',
     '  System_Ext(c4_external, "Identity Provider", "")',
@@ -99,8 +110,11 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '    ContainerDb(c4_database, "Billing DB", "", "Stores invoices")',
     '  }',
     '  Rel(c4_person, c4_api, "Submits invoices", "HTTPS")',
+    '  UpdateRelStyle(c4_person, c4_api, $offsetY="-81", $offsetX="-62")',
     '  Rel(c4_api, c4_database, "Writes [JDBC]<br/>Replicates [TCP]")',
+    '  UpdateRelStyle(c4_api, c4_database, $offsetY="-87", $offsetX="-62")',
     '  Rel(c4_database, c4_api, "Acknowledges", "")',
+    '  UpdateRelStyle(c4_database, c4_api, $offsetY="66", $offsetX="-48")',
     '',
   ].join('\n'));
 }

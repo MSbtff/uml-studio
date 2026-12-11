@@ -20,10 +20,11 @@ after(async () => {
   await browser?.close();
 });
 
-async function renderExport(name, diagram, models) {
+async function renderExport(name, diagram, models, width = 1440) {
   const source = exporters.exportMermaid(diagram, models);
   await writeFile(new URL(`${name}.mmd`, artifactDirectory), source);
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const viewport = { width, height: 1000 };
+  const page = await browser.newPage({ viewport, screen: viewport });
   try {
     await page.setContent('<main></main>');
     await page.addScriptTag({ path: mermaidBundle });
@@ -125,11 +126,14 @@ function inspectSvg(svg) {
     participants,
     nodes,
     arrows,
-    relationshipTextBounds: arrowElements.flatMap((arrow) =>
-      [arrow.nextElementSibling, arrow.nextElementSibling?.nextElementSibling]
-        .filter((element) => element?.matches('text'))
-        .map(boundsOf),
-    ),
+    viewport: boundsOf(svg),
+    relationshipTextBounds: arrowElements.flatMap((arrow) => {
+      const labels = [];
+      for (let label = arrow.nextElementSibling; label?.matches('text'); label = label.nextElementSibling) {
+        labels.push(boundsOf(label));
+      }
+      return labels;
+    }),
   };
 }
 
@@ -150,6 +154,24 @@ function separated(first, second) {
     first.right <= second.left || first.left >= second.right || first.bottom <= second.top || first.top >= second.bottom
   );
 }
+
+function assertClearRelationshipText(svg, expectedCount) {
+  assert.equal(svg.relationshipTextBounds.length, expectedCount);
+  for (const [index, label] of svg.relationshipTextBounds.entries()) {
+    assert.ok(inside(label, svg.viewport), 'Relationship text must fit inside the SVG');
+    assert.ok(
+      svg.participants.every(({ bounds }) => separated(label, bounds)),
+      'Relationship text must stay clear of participant shapes',
+    );
+    assert.ok(
+      svg.relationshipTextBounds.slice(index + 1).every((other) => separated(label, other)),
+      'Relationship text must stay clear of other labels',
+    );
+  }
+}
+
+const requestLabel = '신규 주문 처리에서 결제 승인과 배송 상태 변경 이력까지 확인하고 결과를 기록합니다';
+const responseLabel = '주문 처리 결과와 환불 승인 상태 변경 내역을 검증한 뒤 다시 알려줍니다';
 
 test('renders L1 relationships with their arrow directions and protocols', async () => {
   const models = {
@@ -176,6 +198,18 @@ test('renders L1 relationships with their arrow directions and protocols', async
     { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
     { from: 'Identity Provider', to: 'Orders', label: 'Issues token', protocol: '[OIDC]' },
   ]);
+  assertClearRelationshipText(svg, 4);
+
+  models.authenticate.name = requestLabel;
+  models.callback = { id: 'callback', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+  relations.push({ id: 'callback', modelId: 'callback', from: 'orders', to: 'identity' });
+  const bidirectional = await renderExport('l1-bidirectional', { type: 'c4context', elements, relations }, models);
+  assert.deepEqual(bidirectional.arrows, [
+    { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
+    { from: 'Identity Provider', to: 'Orders', label: requestLabel, protocol: '[OIDC]' },
+    { from: 'Orders', to: 'Identity Provider', label: responseLabel, protocol: '[AMQP]' },
+  ]);
+  assertClearRelationshipText(bidirectional, 6);
 });
 
 test('renders L2 application and database inside their system boundary', async () => {
@@ -206,6 +240,35 @@ test('renders L2 application and database inside their system boundary', async (
   assert.deepEqual(svg.arrows, [
     { from: 'Orders API', to: 'Orders DB', label: 'Writes orders', protocol: '[SQL/TLS]' },
   ]);
+  assertClearRelationshipText(svg, 2);
+
+  const narrow = await renderExport('l2-narrow', { type: 'c4container', elements, relations }, models, 800);
+  assert.deepEqual(narrow.arrows, svg.arrows);
+  assertClearRelationshipText(narrow, 2);
+
+  const customerLabel = '고객이 주문 승인 결과와 처리 상태 변경 내역을 확인합니다';
+  models.write.name = requestLabel;
+  models.receipt = { id: 'receipt', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+  models.submit = { id: 'submit', kind: 'c4relationship', name: customerLabel, c4Technology: 'HTTPS' };
+  const bidirectional = await renderExport(
+    'l2-bidirectional',
+    {
+      type: 'c4container',
+      elements,
+      relations: [
+        ...relations,
+        { id: 'receipt', modelId: 'receipt', from: 'db', to: 'api' },
+        { id: 'submit', modelId: 'submit', from: 'buyer', to: 'api' },
+      ],
+    },
+    models,
+  );
+  assert.deepEqual(bidirectional.arrows, [
+    { from: 'Orders API', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
+    { from: 'Orders DB', to: 'Orders API', label: responseLabel, protocol: '[AMQP]' },
+    { from: 'Buyer', to: 'Orders API', label: customerLabel, protocol: '[HTTPS]' },
+  ]);
+  assertClearRelationshipText(bidirectional, 6);
 });
 
 test('renders L3 components inside their container boundary and a sibling container outside it', async () => {
