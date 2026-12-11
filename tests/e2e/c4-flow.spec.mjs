@@ -1227,6 +1227,85 @@ function sharedContainerProject() {
   };
 }
 
+test('C4 shared model usage navigates to the exact view before and after JSON restore', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const project = sharedContainerProject();
+  const production = project.diagrams.find(({ id }) => id === 'production');
+  production.elements.find(({ id }) => id === 'production-node').w = 1440;
+  production.elements.find(({ id }) => id === 'production-replica').x = 1240;
+  project.models['preview-api'] = { ...project.models.api, id: 'preview-api' };
+  project.diagrams.push({
+    id: 'preview',
+    type: 'c4dynamic',
+    name: 'Checkout Preview',
+    elements: [
+      {
+        ...project.diagrams.find(({ id }) => id === 'checkout').elements[1],
+        id: 'preview-api',
+        modelId: 'preview-api',
+      },
+    ],
+    relations: [],
+  });
+
+  const l2Name = 'Orders Containers';
+  const canvas = page.locator('#canvas-wrap');
+  const view = (id) => canvas.locator(`g[data-id="${id}"]`);
+  const usage = page.locator('#props').getByRole('list', { name: 'Used in', exact: true });
+  const button = (name) => usage.getByRole('button', { name });
+  const current = usage.locator('button[aria-current="true"]');
+  const selected = page.locator('#explorer [role="treeitem"][aria-selected="true"]');
+  const activeTab = page.locator('#tabs .tab.active .tab-name');
+  const assertSelected = async (id, tab) => {
+    await expect(activeTab).toHaveText(tab);
+    await expect(selected).toHaveAttribute('data-row-key', `view:${id}`);
+    await expect(current).toHaveCount(1);
+    await expect(current).toContainText(tab);
+  };
+  const checkNavigation = async () => {
+    await view('l2-api').click();
+    await expect(usage.getByRole('button')).toHaveCount(6);
+    await expect(usage).not.toContainText('Checkout Preview');
+    await expect(button(/^Orders Containers/)).toContainText('C4 Container');
+    await expect(button(/^Orders Components/)).toContainText('C4 Component');
+    await expect(button(/^Checkout C4 Dynamic$/)).toBeVisible();
+    await assertSelected('l2-api', l2Name);
+
+    for (const [label, tab, id] of [
+      [/^Orders Components/, 'Orders Components', 'l3-api'],
+      [
+        /^Orders Deployment · Production Production Cluster · View 1 of 2$/,
+        'Orders Deployment · Production',
+        'production-api',
+      ],
+      [
+        /^Orders Deployment · Production Production Cluster · View 2 of 2$/,
+        'Orders Deployment · Production',
+        'production-replica',
+      ],
+      [/^Orders Deployment · Staging Staging Cluster$/, 'Orders Deployment · Staging', 'staging-api'],
+      [/^Checkout C4 Dynamic$/, 'Checkout', 'dynamic-api'],
+      [/^Orders Containers/, l2Name, 'l2-api'],
+    ]) {
+      const destination = button(label);
+      await expect(destination).toBeVisible();
+      await destination.click();
+      await assertSelected(id, tab);
+      await expect(destination).toHaveAttribute('aria-current', 'true');
+      await expect(view(id)).toBeInViewport({ ratio: 0.9 });
+      await expect(canvas).toBeFocused();
+    }
+  };
+
+  await reopenBackup(page, { filename: 'c4-usage.json', text: JSON.stringify(project) }, l2Name);
+  await checkNavigation();
+  const backup = await downloadFromToolbar(page, 'save');
+  await reopenBackup(page, backup, l2Name);
+  await checkNavigation();
+});
+
 test('C4 shared model deletion previews its impact and round-trips view, deleted, and restored states', async ({
   studioPage: page,
 }) => {

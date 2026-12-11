@@ -373,4 +373,41 @@ assert.equal(currentRelation.sourceNavigability, 'notNavigable');
 assert.equal(currentRelation.targetAggregation, 'shared');
 assert.equal(snapshotCalls, beforeDirectionEdit + 1);
 
+const container = { id: 'orders-view', modelId: 'orders', kind: 'c4container', name: 'Orders' };
+const containers = { id: 'l2', type: 'c4container', name: 'Orders Containers', elements: [container], relations: [] };
+const deployment = {
+  id: 'staging', type: 'c4deployment', name: 'Orders Deployment', c4Environment: 'staging', relations: [],
+  elements: [
+    { id: 'node', name: 'App Cluster', kind: 'c4deploymentnode' },
+    { ...container, id: 'orders-first', parentId: 'node' },
+    { ...container, id: 'orders-second', parentId: 'node' },
+  ],
+};
+const usageState = { selection: [container.id], selectedId: container.id, models: {}, diagrams: [containers, deployment] };
+const destinations = [];
+const usagePanel = create({
+  ...dependencies,
+  state: usageState,
+  dg: () => containers,
+  switchDiagram: (id, selection) => destinations.push([id, selection]),
+});
+const usageProperties = fakeNode();
+usagePanel.renderElementProperties(usageProperties, container);
+const usageSection = usageProperties.children.find(child => child.className === 'c4-model-usage');
+const [usageHeading, usageList] = usageSection.children;
+assert.equal(usageList.attributes['aria-labelledby'], usageHeading.id);
+const [sourceView, firstInstance, secondInstance] = usageList.children.map(item => item.children[0]);
+assert.equal(sourceView.attributes['aria-current'], 'true');
+assert.equal(firstInstance.textContent, 'Orders Deployment · Staging');
+assert.equal(firstInstance.children[0].textContent, 'App Cluster · View 1 of 2');
+assert.equal(secondInstance.children[0].textContent, 'App Cluster · View 2 of 2');
+secondInstance.emit('click');
+assert.deepEqual(destinations, [['staging', ['orders-second']]]);
+
+deployment.elements.splice(1);
+const updatedProperties = fakeNode();
+usagePanel.renderElementProperties(updatedProperties, container);
+assert.match(updatedProperties.children.find(child => child.className === 'prop-hint model-usage').textContent, /1 view$/);
+assert.equal(updatedProperties.children.some(child => child.className === 'c4-model-usage'), false);
+
 console.log('property panel tests: ok');
