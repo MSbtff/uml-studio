@@ -41,9 +41,11 @@ function fakeNode(tagName = 'div') {
       return target === node || (node.children || []).some(child => child.contains?.(target) === true);
     },
     querySelectorAll(selector) {
-      if (!String(selector).includes('input')) return [];
+      const matches = selector === '[data-c4-usage-diagram]'
+        ? child => !!child.dataset?.c4UsageDiagram
+        : child => String(selector).includes('input') && CONTROL_TAGS.includes(child.tagName);
       const walk = current => (current.children || [])
-        .flatMap(child => [...(CONTROL_TAGS.includes(child.tagName) ? [child] : []), ...walk(child)]);
+        .flatMap(child => [...(matches(child) ? [child] : []), ...walk(child)]);
       return walk(node);
     },
   };
@@ -389,6 +391,7 @@ const usagePanel = create({
   ...dependencies,
   state: usageState,
   dg: () => containers,
+  render: () => { deployment.name = `${container.name} Deployment`; },
   switchDiagram: (id, selection) => destinations.push([id, selection]),
 });
 const usageProperties = fakeNode();
@@ -398,9 +401,17 @@ const [usageHeading, usageList] = usageSection.children;
 assert.equal(usageList.attributes['aria-labelledby'], usageHeading.id);
 const [sourceView, firstInstance, secondInstance] = usageList.children.map(item => item.children[0]);
 assert.equal(sourceView.attributes['aria-current'], 'true');
-assert.equal(firstInstance.textContent, 'Orders Deployment · Staging');
-assert.equal(firstInstance.children[0].textContent, 'App Cluster · View 1 of 2');
-assert.equal(secondInstance.children[0].textContent, 'App Cluster · View 2 of 2');
+assert.equal(firstInstance.children[0].textContent, 'Orders Deployment · Staging');
+assert.equal(firstInstance.children[1].textContent, 'App Cluster · View 1 of 2');
+assert.equal(secondInstance.children[1].textContent, 'App Cluster · View 2 of 2');
+const sharedName = usageProperties.children.find(row => row.children[0]?.textContent === 'Name').children[1];
+sharedName.focus();
+sharedName.value = 'Payments';
+sharedName.emit('input');
+assert.equal(firstInstance.children[0].textContent, 'Payments Deployment · Staging');
+assert.equal(secondInstance.children[0].textContent, 'Payments Deployment · Staging');
+assert.equal(secondInstance.children[1].textContent, 'App Cluster · View 2 of 2');
+assert.equal(focused, sharedName);
 secondInstance.emit('click');
 assert.deepEqual(destinations, [['staging', ['orders-second']]]);
 
