@@ -108,7 +108,9 @@ function inspectSvg(svg) {
   const nodes = [...svg.querySelectorAll('g')].flatMap((group) => {
     const title = group.querySelector(':scope > text');
     const boundary = group.querySelector(':scope > rect:not(.background)');
-    return title && boundary ? [{ name: text(title), bounds: boundsOf(boundary) }] : [];
+    if (!title || !boundary) return [];
+    const heading = [...group.querySelectorAll(':scope > text')].map(boundsOf);
+    return [{ name: text(title), bounds: boundsOf(boundary), heading }];
   });
   const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
   const arrows = arrowElements.map((arrow) => {
@@ -127,6 +129,7 @@ function inspectSvg(svg) {
     nodes,
     arrows,
     viewport: boundsOf(svg),
+    arrowBounds: arrowElements.map(boundsOf),
     relationshipTextBounds: arrowElements.flatMap((arrow) => {
       const labels = [];
       for (let label = arrow.nextElementSibling; label?.matches('text'); label = label.nextElementSibling) {
@@ -164,8 +167,26 @@ function assertClearRelationshipText(svg, expectedCount) {
       'Relationship text must stay clear of participant shapes',
     );
     assert.ok(
+      svg.nodes.every(({ heading }) => heading.every((line) => separated(label, line))),
+      'Relationship text must stay clear of boundary headings',
+    );
+    assert.ok(
       svg.relationshipTextBounds.slice(index + 1).every((other) => separated(label, other)),
       'Relationship text must stay clear of other labels',
+    );
+  }
+}
+
+function assertClearBoundaryRelationships(svg) {
+  assertClearRelationshipText(svg, 4);
+  for (const label of svg.relationshipTextBounds) {
+    assert.ok(
+      svg.arrowBounds.every((arrow) => separated(label, arrow)),
+      'Text must clear the arrows',
+    );
+    assert.ok(
+      svg.nodes.every(({ bounds }) => inside(label, bounds) || separated(label, bounds)),
+      'Text must clear the node outlines',
     );
   }
 }
@@ -311,6 +332,29 @@ test('renders L3 components inside their container boundary and a sibling contai
   assert.deepEqual(svg.arrows, [
     { from: 'Order Repository', to: 'Orders DB', label: 'Stores orders', protocol: '[SQL/TLS]' },
   ]);
+  assertClearRelationshipText(svg, 2);
+
+  models.write.name = requestLabel;
+  models.reply = { id: 'reply', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+  relations.push({ id: 'reply', modelId: 'reply', from: 'db', to: 'repository' });
+  for (const width of [1440, 800]) {
+    const result = await renderExport(
+      'l3-bidirectional-' + width,
+      { type: 'c4component', elements, relations },
+      models,
+      width,
+    );
+    const scope = findBounds(result.nodes, 'Orders API');
+    for (const name of ['Order Controller', 'Order Repository']) {
+      assert.ok(inside(findBounds(result.participants, name), scope));
+    }
+    assert.ok(separated(findBounds(result.participants, 'Orders DB'), scope));
+    assert.deepEqual(result.arrows, [
+      { from: 'Order Repository', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
+      { from: 'Orders DB', to: 'Order Repository', label: responseLabel, protocol: '[AMQP]' },
+    ]);
+    assertClearBoundaryRelationships(result);
+  }
 });
 
 const engine = { id: 'engine', kind: 'c4component', name: 'Billing Engine' };
@@ -524,4 +568,29 @@ test('renders Deployment instances within their nested nodes', async () => {
   );
   assert.ok(inside(db, host), 'Orders DB must render inside Database Host');
   assert.deepEqual(svg.arrows, [{ from: 'Orders API', to: 'Orders DB', label: 'Reads orders', protocol: '[SQL/TLS]' }]);
+  assertClearRelationshipText(svg, 2);
+
+  models.read.name = requestLabel;
+  models.reply = { id: 'reply', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+  relations.push({ id: 'reply', modelId: 'reply', from: 'db-a', to: 'api-a' });
+  for (const width of [1440, 800]) {
+    const result = await renderExport(
+      'deployment-bidirectional-' + width,
+      { type: 'c4deployment', c4Environment: 'production', elements, relations },
+      models,
+      width,
+    );
+    const nested = findBounds(result.nodes, 'API Cluster');
+    assert.ok(inside(nested, findBounds(result.nodes, 'Production VPC')));
+    const instances = result.participants.filter(({ name }) => name === 'Orders API');
+    assert.equal(instances.length, 2);
+    assert.ok(result.arrowBounds.every((arrow) => separated(arrow, instances[1].bounds)));
+    assert.ok(instances.every(({ bounds }) => inside(bounds, nested)));
+    assert.ok(inside(findBounds(result.participants, 'Orders DB'), findBounds(result.nodes, 'Database Host')));
+    assert.deepEqual(result.arrows, [
+      { from: 'Orders API', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
+      { from: 'Orders DB', to: 'Orders API', label: responseLabel, protocol: '[AMQP]' },
+    ]);
+    assertClearBoundaryRelationships(result);
+  }
 });

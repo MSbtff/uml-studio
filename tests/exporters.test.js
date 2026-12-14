@@ -159,6 +159,12 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     ],
   };
   assert.equal(exportMermaid(diagram, {}), [
+    '---',
+    'config:',
+    '  c4:',
+    '    c4ShapeMargin: 100',
+    '    diagramMarginX: 12',
+    '---',
     'C4Component',
     '  ContainerDb(c4_database, "Invoices DB", "PostgreSQL", "Persists invoices")',
     '  System_Ext(c4_system, "Identity Provider", "")',
@@ -166,9 +172,13 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '    Component(c4_controller, "Invoice Controller", "Express", "Validates invoices")',
     '  }',
     '  Rel(c4_controller, c4_database, "Writes invoices", "SQL/TLS")',
-    '  UpdateRelStyle(c4_controller, c4_database, $offsetY="-32")',
+    '  UpdateRelStyle(c4_controller, c4_database, $offsetY="-90", $offsetX="35")',
     '',
   ].join('\n'));
+  diagram.elements.push(element('service', 'c4component', 'Billing Service', { parentId: 'api' }));
+  diagram.relations.push(relation('invoke', 'c4relationship', 'service', 'controller', { name: 'Calls' }));
+  const internal = exportMermaid(diagram, {});
+  assert.match(internal, /UpdateRelStyle\(c4_service, c4_controller, \$offsetY="-81", \$offsetX="-20"\)/);
   diagram.elements = [diagram.elements[0]];
   assert.match(exportMermaid(diagram, {}), /Container_Boundary.*{\n    UpdateLayoutConfig/);
 }
@@ -244,6 +254,11 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     relations: [{ id: 'rel', modelId: 'reads', from: 'instance-a', to: 'db' }],
   };
   assert.equal(exportMermaid(diagram, models), [
+    '---',
+    'config:',
+    '  c4:',
+    '    c4ShapeMargin: 100',
+    '---',
     'C4Deployment',
     '  title Deployment - Production',
     '  Deployment_Node(c4_parent, "Production VPC", "AWS", "") {',
@@ -257,9 +272,16 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '    UpdateLayoutConfig($c4ShapeInRow="4")',
     '  }',
     '  Rel(c4_instance_a, c4_db, "Reads", "SQL/TLS")',
-    '  UpdateRelStyle(c4_instance_a, c4_db, $offsetY="-32")',
+    '  UpdateRelStyle(c4_instance_a, c4_db, $offsetY="-81", $offsetX="-36")',
     '',
   ].join('\n'));
+  const staging = structuredClone(diagram);
+  staging.c4Environment = 'staging';
+  staging.elements.find(view => view.id === 'db').parentId = 'empty';
+  staging.relations.push(relation('reply', 'c4relationship', 'db', 'instance-a', { name: 'Replies', c4Technology: 'AMQP' }));
+  const exported = exportMermaid(staging, models);
+  assert.match(exported, /UpdateRelStyle\(c4_instance_a, c4_db, \$offsetY="-106", \$offsetX="-349"\)/);
+  assert.match(exported, /UpdateRelStyle\(c4_db, c4_instance_a, \$offsetY="110", \$offsetX="285"\)/);
   assert.equal(exportMermaid({ ...diagram, c4Environment: 'staging', elements: [], relations: [] }, models),
     'C4Deployment\n  title Deployment - Staging\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
 }
