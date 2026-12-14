@@ -266,6 +266,7 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
     const diagramIds = new Set<string>();
     const c4DiagramScopes = new Set<string>();
     const c4InteractionModels = new Set<string>();
+    const c4Relationships = new Map<string, { diagramId: string; from: string; to: string }>();
     const diagramById = new Map<string, ValidatedDiagram>();
     diagrams.forEach((diagram, index) => {
       if (!isObject(diagram)) throw new Error(uiText('Invalid data for diagram {0}.', '다이어그램 {0} 데이터가 올바르지 않습니다.', index + 1));
@@ -411,6 +412,36 @@ function createModelCore(erdSchema?: ModelSchemaValidation) {
         { id: diagram.id, type: diagram.type, c4Environment: diagram.c4Environment, elements, relations },
         view => referencedModel(view, models),
       );
+      let endpoints: Map<unknown, unknown> | undefined;
+      for (const view of relations) {
+        const model = referencedModel(view, models);
+        if (model?.kind !== 'c4relationship' || typeof view.modelId !== 'string') continue;
+        if (!c4Model.isC4Diagram(diagram.type)) {
+          throw new Error(uiText('C4 relationship outside a C4 diagram: {0}', 'C4 다이어그램 외부의 C4 관계입니다: {0}', view.id));
+        }
+        const previous = c4Relationships.get(view.modelId);
+        if (previous?.diagramId === diagram.id) {
+          throw new Error(uiText(
+            'Duplicate C4 relationship model in diagram {0}: {1}',
+            '다이어그램 {0}에 C4 관계 모델이 중복되었습니다: {1}',
+            diagram.id, view.modelId,
+          ));
+        }
+        endpoints ??= new Map(elements.map(element => [element.id, element.modelId]));
+        const from = endpoints.get(view.from);
+        const to = endpoints.get(view.to);
+        if (typeof from !== 'string' || typeof to !== 'string'
+          || (previous && (previous.from !== from || previous.to !== to))
+          || (model.fromModelId !== undefined && model.fromModelId !== from)
+          || (model.toModelId !== undefined && model.toModelId !== to)) {
+          throw new Error(uiText(
+            'Inconsistent C4 relationship endpoints in diagram {0}: {1}',
+            '다이어그램 {0}에서 C4 관계 모델의 연결 대상이 일치하지 않습니다: {1}',
+            diagram.id, view.modelId,
+          ));
+        }
+        c4Relationships.set(view.modelId, { diagramId: diagram.id, from, to });
+      }
       if (scopeId) {
         if (c4DiagramScopes.has(scopeId)) throw new Error(diagram.type === 'c4code'
           ? uiText('A C4 Code diagram already exists for this component: {0}', '같은 컴포넌트의 C4 Code 다이어그램이 중복되었습니다: {0}', diagram.id)

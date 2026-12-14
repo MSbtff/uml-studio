@@ -243,6 +243,10 @@ const options = {
   };
   assert.equal(validateProjectData(project, deploymentOptions), true);
   for (const [mutate, error] of [
+    [data => {
+      const { relations } = data.diagrams[1];
+      relations.push({ ...relations[0], id: 'duplicate' });
+    }, /C4 관계 모델이 중복/],
     [data => { data.diagrams[1].c4Environment = 'qa'; }, /배치 환경/],
     [data => { delete data.diagrams[1].c4Environment; }, /배치 환경/],
     [data => { delete data.diagrams[1].elements[0].parentId; }, /배치 뷰/],
@@ -379,6 +383,62 @@ const options = {
   assert.equal(reopened.diagrams[0].elements[2].c4External, true);
   assert.equal(reopened.models.provider.c4External, undefined);
   assert.equal(reopened.diagrams[1].name, 'SSO Platform · 컨텍스트');
+}
+
+{
+  const sharedOptions = {
+    diagramTypes: ['c4landscape', 'c4context'],
+    elementKinds: ['c4system'],
+    relationKinds: ['c4relationship'],
+  };
+  const project = {
+    version: 30,
+    models: {
+      a: { id: 'a', kind: 'c4system' },
+      b: { id: 'b', kind: 'c4system' },
+      c: { id: 'c', kind: 'c4system' },
+      forward: { id: 'forward', kind: 'c4relationship', name: 'Calls' },
+      parallel: { id: 'parallel', kind: 'c4relationship', name: 'Calls', fromModelId: 'a', toModelId: 'b' },
+      reverse: { id: 'reverse', kind: 'c4relationship', name: 'Calls', fromModelId: 'b', toModelId: 'a' },
+    },
+    diagrams: ['c4landscape', 'c4context'].map(type => ({
+      id: type, type,
+      elements: ['a', 'b', 'c'].map(modelId => ({ id: type + modelId, modelId })),
+      relations: [
+        { id: 'one', modelId: 'forward', from: type + 'a', to: type + 'b' },
+        { id: 'two', modelId: 'parallel', from: type + 'a', to: type + 'b' },
+        { id: 'three', modelId: 'reverse', from: type + 'b', to: type + 'a' },
+      ],
+    })),
+  };
+  const outside = structuredClone(project);
+  outside.diagrams[1].type = 'class';
+  assert.throws(() => validateProjectData(outside, {
+    ...sharedOptions, diagramTypes: [...sharedOptions.diagramTypes, 'class'],
+  }), /C4 다이어그램 외부/);
+  for (const reverseOrder of [false, true]) {
+    const data = structuredClone(project);
+    if (reverseOrder) data.diagrams.reverse();
+    assert.equal(validateProjectData(data, sharedOptions), true);
+    const duplicate = structuredClone(data);
+    const first = duplicate.diagrams[0];
+    first.elements.push({ id: 'copy', modelId: 'a' });
+    first.relations.push({ ...first.relations[0], id: 'duplicate', from: 'copy' });
+    assert.throws(() => validateProjectData(duplicate, sharedOptions), /C4 관계 모델이 중복/);
+    for (const field of ['from', 'to']) {
+      const inconsistent = structuredClone(data);
+      const landscape = inconsistent.diagrams.find(d => d.type === 'c4landscape');
+      landscape.relations[0][field] = 'c4landscapec';
+      assert.throws(() => validateProjectData(inconsistent, sharedOptions), /C4 관계 모델의 연결 대상/);
+      const stale = structuredClone(data);
+      stale.models.forward[field + 'ModelId'] = 'c';
+      assert.throws(() => validateProjectData(stale, sharedOptions), /C4 관계 모델의 연결 대상/);
+    }
+    const swapped = structuredClone(data);
+    const [edge] = swapped.diagrams[0].relations;
+    [edge.from, edge.to] = [edge.to, edge.from];
+    assert.throws(() => validateProjectData(swapped, sharedOptions), /C4 관계 모델의 연결 대상/);
+  }
 }
 
 function legacyProject() {
