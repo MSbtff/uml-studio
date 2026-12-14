@@ -509,9 +509,10 @@ function setErdMode(mode: string) {
 
 function relEndpoints(r: DiagramRelation) {
   const a = byId(r.from), b = byId(r.to);
-  if (a && b && r.kind === 'c4interaction') {
-    const parallels = c4Model.dynamicInteractions(dg()).filter(relation =>
-      (relation.from === r.from && relation.to === r.to) || (relation.from === r.to && relation.to === r.from));
+  if (a && b && (r.kind === 'c4interaction' || (r.kind === 'c4relationship'
+    && ['c4landscape', 'c4context'].includes(dg().type)))) {
+    const parallels = dg().relations.filter(relation => relation.kind === r.kind
+      && ((relation.from === r.from && relation.to === r.to) || (relation.from === r.to && relation.to === r.from)));
     if (parallels.length > 1) {
       const lane = 0.15 + 0.7 * (parallels.indexOf(r) + 1) / (parallels.length + 1);
       const dx = b.x + b.w / 2 - a.x - a.w / 2;

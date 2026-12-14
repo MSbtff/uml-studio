@@ -25,7 +25,7 @@ type PropertyPanelDependencies = Omit<NonNullable<Parameters<ErdPropertySections
   switchDiagram(id: string, selection?: string[]): void;
   openC4Context(system: DiagramElement): void;
   openC4Container(system: DiagramElement): void;
-  openModelRepository(mode?: 'participants'): void;
+  openModelRepository(mode?: 'participants' | 'relationships'): void;
   setSelection(ids: string[]): void;
   openC4Component(container: DiagramElement): void;
   openC4Code(component: DiagramElement): void;
@@ -1762,8 +1762,7 @@ function createPropertyPanelModule() {
             AUTO_LABEL[r.kind] ? uiText('The {0} label is shown automatically.', '{0} 라벨은 자동 표시됩니다', AUTO_LABEL[r.kind]) : undefined));
         }
         if (r.kind === 'commpath') box.appendChild(communicationPathArrowheadProperty(r));
-        if (r.kind === 'c4interaction' || (r.kind === 'c4relationship'
-          && (c4Model.diagramScope(dg().type)?.ownedKind || dg().type === 'c4deployment' || dg().type === 'c4landscape'))) {
+        if (r.kind === 'c4interaction' || r.kind === 'c4relationship') {
           box.appendChild(propRow(uiLabel('Technology / Protocol', '기술 / 프로토콜'),
             textInput(r.c4Technology, value => {
               r.c4Technology = value;
@@ -2122,9 +2121,12 @@ function createPropertyPanelModule() {
       }
       if (diagram.type === 'c4deployment') renderDeploymentEnvironment(box, diagram);
       if (diagram.type === 'c4dynamic') renderDynamicControls(box, diagram, stepsScrollTop);
-      if (diagram.type === 'c4landscape') {
+      if (diagram.type === 'c4landscape' || diagram.type === 'c4context') {
         const controls = document.createElement('div');
-        c4Action(controls, uiLabel('Add Shared Views', '공유 뷰 추가'), () => openModelRepository('participants'));
+        if (diagram.type === 'c4landscape') {
+          c4Action(controls, uiLabel('Add Shared Views', '공유 뷰 추가'), () => openModelRepository('participants'));
+        }
+        c4Action(controls, uiLabel('Add Shared Relationships', '공유 관계 추가'), () => openModelRepository('relationships'));
         box.prepend(controls);
       }
       restorePropertyFocus(box, captured);
