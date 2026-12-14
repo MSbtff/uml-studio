@@ -80,6 +80,7 @@ function createSelectionEditingModule() {
     data: string;
     count: number;
     sourceRepository: DiagramModels;
+    sourceProjectId: string;
     cloneModels: boolean;
   }
 
@@ -109,7 +110,7 @@ function createSelectionEditingModule() {
     switchDiagram: (id: string) => boolean;
     syncRelationModel: (relation: DiagramRelation, diagram: EditorDiagram) => void;
     uid: () => string;
-    state: { selection: string[]; selectedId: string | null; diagrams: EditorDiagram[]; models: DiagramModels };
+    state: { selection: string[]; selectedId: string | null; diagrams: EditorDiagram[]; models: DiagramModels; projectId: string };
     GRID: number;
   }
 
@@ -230,6 +231,7 @@ function createSelectionEditingModule() {
         }),
         count: 0,
         sourceRepository: state.models,
+        sourceProjectId: state.projectId,
         cloneModels,
       };
       flashStatus(els.length === 1
@@ -258,9 +260,11 @@ function createSelectionEditingModule() {
       const ownedKind = c4Model.diagramScope(d.type)?.ownedKind;
       const deployment = d.type === 'c4deployment';
       const dynamic = d.type === 'c4dynamic';
+      const overview = d.type === 'c4landscape' || d.type === 'c4context';
       const deploymentTarget = c4Model.deploymentTarget(d, state.selectedId)?.id;
       const copiedNodeIds = new Set(src.elements.filter(view => kindOf(view) === 'c4deploymentnode').map(view => view.id));
-      const sameProject = currentClipboard.sourceRepository === state.models;
+      const sameProject = currentClipboard.sourceRepository === state.models
+        || (overview && !!state.projectId && currentClipboard.sourceProjectId === state.projectId);
       const placedModels = new Set(d.elements.map(view => view.modelId));
       const usable = src.elements.filter(view => {
         const kind = kindOf(view);
@@ -350,6 +354,7 @@ function createSelectionEditingModule() {
         }
       });
       const relationIdMap: Record<string, string> = Object.create(null);
+      const placedRelationships = overview ? new Set(d.relations.map(relation => relation.modelId)) : null;
       const kinds = new Map(usable.map(view => [view.id, kindOf(view)]));
       const sourceRelations = (src.relations || []).filter(relation => {
         if (!idMap[relation.from] || !idMap[relation.to]) return false;
@@ -361,20 +366,24 @@ function createSelectionEditingModule() {
         if (kind === 'c4interaction') return false;
         return d.type !== 'c4code' || c4Model.isCodeRelationship(kind, from, to);
       });
-      const newRels = sourceRelations.map(r => {
+      const newRels = sourceRelations.flatMap(r => {
         const id = uid();
+        const modelId = targetModelId(r.modelId);
+        if (placedRelationships && state.models[modelId]?.kind === 'c4relationship') {
+          if (placedRelationships.has(modelId)) return [];
+          placedRelationships.add(modelId);
+        }
         relationIdMap[r.id] = id;
         const pasted = {
-          ...r, id, modelId: targetModelId(r.modelId), from: idMap[r.from], to: idMap[r.to],
+          ...r, id, modelId, from: idMap[r.from], to: idMap[r.to],
         };
         if (Array.isArray(r.manualPoints)) {
           pasted.manualPoints = r.manualPoints
             .map(point => ({ x: snap(point.x + off), y: snap(point.y + off) }));
         }
-        return adoptView(pasted);
+        return [{ view: adoptView(pasted), sourceConnectorId: r.connectorId }];
       });
-      newRels.forEach((relation, index) => {
-        const sourceConnectorId = sourceRelations[index].connectorId;
+      newRels.forEach(({ view: relation, sourceConnectorId }) => {
         if (sourceConnectorId && relationIdMap[sourceConnectorId]) relation.connectorId = relationIdMap[sourceConnectorId];
         else if (sourceConnectorId) delete relation.connectorId;
       });
@@ -385,8 +394,8 @@ function createSelectionEditingModule() {
         else delete newEls[index].constrainedViewId;
       });
       d.elements.push(...newEls);
-      d.relations.push(...newRels);
-      newRels.forEach(r => syncRelationModel(r, d));
+      newRels.forEach(({ view: relation }) => d.relations.push(relation));
+      newRels.forEach(({ view: relation }) => syncRelationModel(relation, d));
       if (usable.length < src.elements.length) flashStatus(uiText(
         'Skipped elements that are incompatible with this diagram type.',
         '일부 요소는 이 다이어그램 타입에 맞지 않아 제외되었습니다',
