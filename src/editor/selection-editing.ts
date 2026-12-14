@@ -354,13 +354,13 @@ function createSelectionEditingModule() {
         }
       });
       const relationIdMap: Record<string, string> = Object.create(null);
-      const placedRelationships = overview ? new Set(d.relations.map(relation => relation.modelId)) : null;
-      const kinds = new Map(usable.map(view => [view.id, kindOf(view)]));
+      const placedRelationships = c4Model.isC4Diagram(d.type) ? new Set(d.relations.map(relation => relation.modelId)) : null;
+      const pastedBySource = new Map(usable.map((view, index) => [view.id, newEls[index]]));
       const sourceRelations = (src.relations || []).filter(relation => {
         if (!idMap[relation.from] || !idMap[relation.to]) return false;
         const kind = (relation.modelId && sourceModels[relation.modelId]?.kind) || relation.kind;
-        const from = kinds.get(relation.from);
-        const to = kinds.get(relation.to);
+        const from = pastedBySource.get(relation.from)?.kind;
+        const to = pastedBySource.get(relation.to)?.kind;
         if (deployment) return relation.from !== relation.to && c4Model.isDeploymentRelationship(kind, from, to);
         if (dynamic) return relation.from !== relation.to && c4Model.isDynamicRelationship(kind, from, to);
         if (kind === 'c4interaction') return false;
@@ -368,10 +368,18 @@ function createSelectionEditingModule() {
       });
       const newRels = sourceRelations.flatMap(r => {
         const id = uid();
-        const modelId = targetModelId(r.modelId);
-        if (placedRelationships && state.models[modelId]?.kind === 'c4relationship') {
+        let modelId = targetModelId(r.modelId);
+        const model = state.models[modelId];
+        if (placedRelationships && model?.kind === 'c4relationship') {
           if (placedRelationships.has(modelId)) return [];
           placedRelationships.add(modelId);
+          if (modelId === r.modelId && (
+            (model.fromModelId && model.fromModelId !== pastedBySource.get(r.from)?.modelId)
+            || (model.toModelId && model.toModelId !== pastedBySource.get(r.to)?.modelId)
+          )) {
+            modelId = modelUid();
+            state.models[modelId] = { ...sourceModels[r.modelId], id: modelId };
+          }
         }
         relationIdMap[r.id] = id;
         const pasted = {

@@ -279,6 +279,17 @@ assert.throws(() => create({}), /diagramAllowsElementKind/);
 }
 
 async function asyncFlows() {
+  for (const loaded of [false, true]) {
+    const { controller, state } = harness({
+      projectRecords: async () => ({ indexed: { revision: 42 }, sqlite: { revision: 43 } }),
+      load: () => loaded,
+    });
+    state.indexedRevision = 7;
+    state.sqliteRevision = 8;
+    assert.equal(await controller.importSupportedFile('{"projectId":"p-9"}', 'demo.json'), loaded);
+    assert.equal(state.indexedRevision, loaded ? 42 : 7);
+    assert.equal(state.sqliteRevision, loaded ? 43 : 8);
+  }
   {
     const { controller, statuses } = harness();
     assert.equal(await controller.importSupportedFile('{"projectId":"p-9"}', 'demo.json'), true);

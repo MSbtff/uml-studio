@@ -5,6 +5,7 @@ import {
   clickTool,
   createCanvasElement,
   createEmptyProject,
+  currentProjectId,
   downloadFromToolbar,
   renameSelectedElement,
   waitForStoredProject,
@@ -145,8 +146,7 @@ async function dragSelectedRelationshipTarget(page, target, position) {
   await page.mouse.up();
 }
 
-async function reopenBackup(page, backup, activeTabName) {
-  await createEmptyProject(page);
+async function openBackup(page, backup) {
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#toolbar [data-cmd="open"]').click();
   await (
@@ -156,6 +156,11 @@ async function reopenBackup(page, backup, activeTabName) {
     mimeType: 'application/json',
     buffer: Buffer.from(backup.text),
   });
+}
+
+async function reopenBackup(page, backup, activeTabName) {
+  await createEmptyProject(page);
+  await openBackup(page, backup);
   await expect(page.locator('#tabs .tab.active .tab-name')).toHaveText(activeTabName);
 }
 
@@ -1271,10 +1276,7 @@ test('C4 Landscape and L1 reuse directed relationships and keep their metadata a
   }
 });
 
-test('C4 paste preserves distinct shared relationships through editing, history, and JSON restore', async ({
-  studioPage: page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 920 });
+function sharedRelationshipProject() {
   const element = (id, modelId, x, y) => ({ id, modelId, x, y, w: 192, h: 88 });
   const relationship = (id, modelId, from, to) => ({ id, modelId, from, to });
   const landscape = 'Orders Landscape';
@@ -1322,6 +1324,80 @@ test('C4 paste preserves distinct shared relationships through editing, history,
       },
     ],
   };
+  return { project, context, landscape, contextRelationships, landscapeInvoice };
+}
+
+test('C4 invalid relationship imports preserve the active project, saved JSON and autosave recovery', async ({
+  studioPage: page,
+}) => {
+  const { project, context, landscape } = sharedRelationshipProject();
+  const file = (data) => ({ filename: 'relationships.json', text: JSON.stringify(data) });
+  const save = async () => JSON.parse((await downloadFromToolbar(page, 'save')).text);
+  const active = page.locator('#tabs .tab.active .tab-name');
+  const lines = page.locator('#canvas g[data-rel]');
+  await reopenBackup(page, file(project), context);
+  const original = await save();
+  expect(original.models.invoice).toMatchObject({ fromModelId: 'orders', toModelId: 'billing' });
+  expect(original.models.status).toMatchObject({ fromModelId: 'orders', toModelId: 'billing' });
+  expect(original.models.callback).toMatchObject({ fromModelId: 'billing', toModelId: 'orders' });
+  await waitForStoredProject(page, (data) => data.projectId === original.projectId);
+
+  for (const [edit, error] of [
+    [(relations) => relations.push({ ...relations[0], id: 'copy' }), 'Duplicate C4 relationship model'],
+    [(relations) => (relations[0].to = 'landscape-ledger'), 'Inconsistent C4 relationship endpoints'],
+  ]) {
+    const invalid = structuredClone(project);
+    invalid.projectId = 'invalid-import';
+    invalid.projectName = 'Rejected';
+    invalid.activeId = 'landscape';
+    edit(invalid.diagrams[1].relations);
+    const prompt = page.waitForEvent('dialog');
+    const importing = openBackup(page, file(invalid));
+    const dialog = await prompt;
+    const message = dialog.message();
+    await dialog.accept();
+    await importing;
+    expect(message).toContain(error);
+    await expect(active).toHaveText(context);
+    await expect(lines).toHaveCount(3);
+    expect(await currentProjectId(page)).toBe(original.projectId);
+    expect(await save()).toEqual(original);
+  }
+
+  await page.locator('#explorer [data-row-key="view:context-invoice"]').click();
+  await renameSelectedElement(page, 'Edited after rejection');
+  const stored = await waitForStoredProject(page, (data) => data.models.invoice?.name === 'Edited after rejection');
+  const edited = structuredClone(original);
+  edited.models.invoice.name = 'Edited after rejection';
+  expect(stored.data).toEqual(edited);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(active).toHaveText(context);
+  await expect(page.locator('#status-right')).toContainText('SQLite');
+  expect(await save()).toEqual(edited);
+
+  const backup = await downloadFromToolbar(page, 'save');
+  await reopenBackup(page, backup, context);
+  expect(await save()).toEqual(edited);
+  await page.getByRole('tab', { name: landscape, exact: true }).click();
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText('Edited after rejection');
+
+  await page.locator('#explorer [data-row-key="view:landscape-invoice"]').click();
+  await page.getByLabel('Technology / Protocol', { exact: true }).fill('HTTPS/2');
+  await waitForStoredProject(page, (data) => data.models.invoice?.c4Technology === 'HTTPS/2');
+  edited.models.invoice.c4Technology = 'HTTPS/2';
+  await page.route('**/api/**', (route) => route.fulfill({ status: 404 }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#status-right')).toContainText('Autosaved');
+  await expect(lines).toContainText('Edited after rejection');
+  expect(await save()).toEqual({ ...edited, activeId: 'landscape' });
+});
+
+test('C4 paste preserves distinct shared relationships through editing, history, and JSON restore', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const { project, context, landscape, contextRelationships, landscapeInvoice } = sharedRelationshipProject();
   await reopenBackup(page, { filename: 'shared-relationships.json', text: JSON.stringify(project) }, context);
   const command = (name) => page.locator(`#toolbar [data-cmd="${name}"]`).click();
   const openTab = (name) => page.getByRole('tab', { name, exact: true }).click();

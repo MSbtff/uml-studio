@@ -617,7 +617,30 @@ assert.throws(() => create({}), /adoptView/);
   assert.equal(context.elements[0].c4External, undefined);
 }
 
-for (const type of ['c4landscape', 'c4context']) {
+{
+  const a = view('a', 'c4system');
+  const b = view('b', 'c4system');
+  const c = view('c', 'c4system');
+  const edge = { id: 'r1', modelId: 'link', kind: 'c4relationship', from: a.id, to: b.id };
+  const origin = { id: 'origin', type: 'c4context', elements: [a, b, c], relations: [edge] };
+  const destination = { id: 'overview', type: 'c4landscape', elements: [], relations: [] };
+  const models = Object.fromEntries([a, b, c, edge].map(({ modelId, kind }) => [modelId, { id: modelId, kind }]));
+  const h = harness({ diagram: origin, extraDiagrams: [destination], models });
+  h.deps.syncRelationModel(edge, origin);
+  h.state.selection = [a.id, b.id];
+  h.editing.copySelection();
+  edge.to = c.id;
+  h.deps.syncRelationModel(edge, origin);
+  h.state.activeId = destination.id;
+  h.editing.pasteClipboard();
+  assert.equal(models.link.toModelId, c.modelId);
+  assert.equal(destination.relations.length, 1);
+  const pasted = models[destination.relations[0].modelId];
+  assert.notEqual(pasted.id, edge.modelId);
+  assert.equal(pasted.toModelId, b.modelId);
+}
+
+for (const type of ['c4landscape', 'c4context', 'c4container', 'c4component']) {
   const a = view('a', 'c4system');
   const b = view('b', 'c4system');
   const forward = { id: 'r1', modelId: 'forward', kind: 'c4relationship', from: a.id, to: b.id };
@@ -647,12 +670,13 @@ for (const type of ['c4landscape', 'c4context']) {
     [first.id, second.id], [second.id, first.id],
   ]);
 
-  h.state.models = structuredClone(h.state.models);
+  if (type === 'c4landscape' || type === 'c4context') h.state.models = structuredClone(h.state.models);
   h.editing.pasteClipboard();
   assert.deepEqual(destination.relations.map(r => r.modelId), ['forward', 'parallel', 'reverse']);
   assert.deepEqual(Object.keys(h.state.models).sort(), Object.keys(models).sort());
 
   h.state.projectId = 'another-project';
+  h.state.models = structuredClone(h.state.models);
   h.editing.pasteClipboard();
   const imported = destination.relations.slice(3);
   assert.equal(imported.length, 3);

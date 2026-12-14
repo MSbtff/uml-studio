@@ -258,8 +258,6 @@ function createImportExportModule() {
       if (state.projectId && state.diagrams.length) await saveRecoveryCopy();
       const projectId = typeof incomingId === 'string' && validProjectId(incomingId) ? incomingId : projectUid();
       const records = await projectRecords(projectId);
-      state.indexedRevision = records.indexed?.revision ?? null;
-      state.sqliteRevision = records.sqlite?.revision ?? null;
       const fallbackName = String(filename || '').replace(/\.json$/i, '') || 'Imported Project';
       const loaded = load(json, {
         persist: false,
@@ -267,6 +265,8 @@ function createImportExportModule() {
         projectName: typeof incomingName === 'string' && incomingName ? incomingName : fallbackName,
       });
       if (!loaded) return false;
+      state.indexedRevision = records.indexed?.revision ?? null;
+      state.sqliteRevision = records.sqlite?.revision ?? null;
       rememberActiveProject();
       markDirty();
       scheduleRecoverySave(0);
