@@ -1269,6 +1269,168 @@ test('C4 Landscape and L1 reuse directed relationships and keep their metadata a
   }
 });
 
+test('C4 paste preserves distinct shared relationships through editing, history, and JSON restore', async ({
+  studioPage: page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const element = (id, modelId, x, y) => ({ id, modelId, x, y, w: 192, h: 88 });
+  const relationship = (id, modelId, from, to) => ({ id, modelId, from, to });
+  const landscape = 'Orders Landscape';
+  const context = 'Orders Context';
+  const models = {
+    orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
+    billing: { id: 'billing', kind: 'c4system', name: 'Billing' },
+    ledger: { id: 'ledger', kind: 'c4system', name: 'Ledger' },
+    invoice: { id: 'invoice', kind: 'c4relationship', name: 'Sends invoice', c4Technology: 'HTTPS' },
+    status: { id: 'status', kind: 'c4relationship', name: 'Checks status', c4Technology: 'gRPC' },
+    callback: { id: 'callback', kind: 'c4relationship', name: 'Reports payment', c4Technology: 'AMQP' },
+  };
+  const contextRelationships = [
+    relationship('context-invoice', 'invoice', 'context-orders', 'context-billing'),
+    relationship('context-status', 'status', 'context-orders', 'context-billing'),
+    relationship('context-callback', 'callback', 'context-billing', 'context-orders'),
+  ];
+  const landscapeInvoice = relationship('landscape-invoice', 'invoice', 'landscape-orders', 'landscape-billing');
+  const project = {
+    version: 30,
+    projectName: 'Shared C4 Relationships',
+    activeId: 'context',
+    models,
+    diagrams: [
+      {
+        id: 'context',
+        type: 'c4context',
+        name: context,
+        elements: [
+          { ...element('context-orders', 'orders', 120, 180), c4ContextFocus: true },
+          element('context-billing', 'billing', 630, 180),
+        ],
+        relations: contextRelationships,
+      },
+      {
+        id: 'landscape',
+        type: 'c4landscape',
+        name: landscape,
+        elements: [
+          element('landscape-orders', 'orders', 120, 180),
+          element('landscape-billing', 'billing', 630, 180),
+          element('landscape-ledger', 'ledger', 630, 420),
+        ],
+        relations: [landscapeInvoice],
+      },
+    ],
+  };
+  await reopenBackup(page, { filename: 'shared-relationships.json', text: JSON.stringify(project) }, context);
+  const command = (name) => page.locator(`#toolbar [data-cmd="${name}"]`).click();
+  const openTab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  const canvas = page.locator('#canvas');
+  const view = (id) => canvas.locator(`g[data-id="${id}"]`);
+  const lines = canvas.locator('g[data-rel]');
+  const selectRelation = (id) => page.locator(`#explorer [data-row-key="view:${id}"]`).click();
+  const backup = () => downloadFromToolbar(page, 'save');
+  const graph = (data) => ({
+    relationships: Object.fromEntries(
+      data.diagrams.map(({ id, relations }) => [
+        id,
+        relations.map(({ id, modelId, from, to }) => ({ id, modelId, from, to })),
+      ]),
+    ),
+    models: Object.fromEntries(
+      Object.entries(data.models)
+        .filter(([, model]) => model.kind === 'c4relationship')
+        .map(([id, { fromModelId, toModelId, name, c4Technology }]) => [
+          id,
+          { fromModelId, toModelId, name, c4Technology },
+        ]),
+    ),
+  });
+  const backupGraph = ({ text }) => graph(JSON.parse(text));
+  const readGraph = async () => backupGraph(await backup());
+  const expectStored = async (expected) => {
+    const serialized = JSON.stringify(expected);
+    await waitForStoredProject(page, (data) => JSON.stringify(graph(data)) === serialized);
+  };
+
+  await view('context-orders').click();
+  await view('context-billing').click({ modifiers: ['Shift'] });
+  await command('copy');
+  await command('paste');
+  await expect(lines).toHaveCount(3);
+  await command('undo');
+  await command('redo');
+  await command('paste');
+  expect((await readGraph()).relationships.context).toEqual(contextRelationships);
+
+  await openTab(landscape);
+  await command('paste');
+  await expect(lines).toHaveCount(3);
+  const shared = await readGraph();
+  const [invoice, status, callback] = shared.relationships.landscape;
+  expect(invoice).toEqual(landscapeInvoice);
+  expect([status.modelId, callback.modelId]).toEqual(['status', 'callback']);
+  expect([status.from, status.to]).toEqual([callback.to, callback.from]);
+  expect(status.from).not.toBe(landscapeInvoice.from);
+  await command('undo');
+  await expect(lines).toHaveCount(1);
+  await command('redo');
+  await command('paste');
+  expect(await readGraph()).toEqual(shared);
+
+  await selectRelation(invoice.id);
+  await dragSelectedRelationshipTarget(page, view('landscape-ledger'));
+  await expect(page.locator('#props .prop-kind')).toContainText('Orders → Ledger');
+  const reconnected = await readGraph();
+  const [updated, ...otherRelationships] = reconnected.relationships.landscape;
+  expect(updated).toMatchObject({ id: invoice.id, from: invoice.from, to: 'landscape-ledger' });
+  expect(updated.modelId).not.toBe(invoice.modelId);
+  expect(otherRelationships).toEqual([status, callback]);
+  expect(reconnected.relationships.context).toEqual(shared.relationships.context);
+  expect(reconnected.models.invoice).toEqual(shared.models.invoice);
+  expect(reconnected.models[updated.modelId]).toEqual({ ...shared.models.invoice, toModelId: 'ledger' });
+  await command('undo');
+  await expectStored(shared);
+  await command('redo');
+  await expectStored(reconnected);
+
+  await selectRelation(callback.id);
+  await command('delete');
+  const viewOnlyBackup = await backup();
+  const viewOnly = backupGraph(viewOnlyBackup);
+  expect(viewOnly.relationships.landscape).toEqual([updated, status]);
+  expect(viewOnly.relationships.context).toEqual(reconnected.relationships.context);
+  expect(viewOnly.models).toEqual(reconnected.models);
+  await command('undo');
+  await expectStored(reconnected);
+  await command('redo');
+  await expectStored(viewOnly);
+  await command('undo');
+
+  await selectRelation(callback.id);
+  expect(await confirmModelDeletion(page, true)).toContain('2 affected diagrams · 2 relationship lines to remove');
+  const deletedBackup = await backup();
+  const deleted = backupGraph(deletedBackup);
+  expect(deleted.relationships.landscape).toEqual([updated, status]);
+  expect(deleted.relationships.context).toEqual(contextRelationships.slice(0, 2));
+  expect(deleted.models.callback).toBeUndefined();
+  await command('undo');
+  const restoredBackup = await backup();
+  expect(backupGraph(restoredBackup)).toEqual(reconnected);
+  await command('redo');
+  await expectStored(deleted);
+
+  for (const [file, expected] of [
+    [viewOnlyBackup, viewOnly],
+    [deletedBackup, deleted],
+    [restoredBackup, reconnected],
+  ]) {
+    await reopenBackup(page, file, landscape);
+    await expect(lines).toHaveCount(expected.relationships.landscape.length);
+    await openTab(context);
+    await expect(lines).toHaveCount(expected.relationships.context.length);
+    await expectStored(expected);
+  }
+});
+
 function sharedContainerProject() {
   const model = (id, kind, name, fields = {}) => ({ id, kind, name, ...fields });
   const element = (id, modelId, x, y, fields = {}) => ({ id, modelId, x, y, w: 192, h: 88, ...fields });

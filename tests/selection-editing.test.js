@@ -20,6 +20,7 @@ function harness(overrides = {}) {
     diagrams: [diagram, ...(overrides.extraDiagrams || [])],
     activeId: diagram.id,
     models: overrides.models || {},
+    projectId: 'test-project',
     selection: [],
     selectedId: null,
     tool: 'select',
@@ -614,6 +615,49 @@ assert.throws(() => create({}), /adoptView/);
   assert.equal(copiedLandscape.elements[0].c4External, true);
   assert.equal(context.elements[0].modelId, partner.modelId);
   assert.equal(context.elements[0].c4External, undefined);
+}
+
+for (const type of ['c4landscape', 'c4context']) {
+  const a = view('a', 'c4system');
+  const b = view('b', 'c4system');
+  const forward = { id: 'r1', modelId: 'forward', kind: 'c4relationship', from: a.id, to: b.id };
+  const parallel = { ...forward, id: 'r2', modelId: 'parallel' };
+  const reverse = { ...forward, id: 'r3', modelId: 'reverse', from: b.id, to: a.id };
+  const origin = {
+    id: 'origin', type, elements: [a, b],
+    relations: [forward, parallel, reverse, { ...parallel, id: 'legacy-duplicate' }],
+  };
+  const aCopy = { ...a, id: 'destination-a' };
+  const bCopy = { ...b, id: 'destination-b' };
+  const existing = { ...forward, id: 'destination-r1', from: aCopy.id, to: bCopy.id };
+  const destination = {
+    id: 'destination', type, elements: [aCopy, bCopy], relations: [existing],
+  };
+  const models = Object.fromEntries([a, b, forward, parallel, reverse].map(({ modelId, kind }) =>
+    [modelId, { id: modelId, kind, name: 'Same label' }]));
+  const h = harness({ diagram: origin, extraDiagrams: [destination], models });
+  h.state.selection = [a.id, b.id];
+  h.editing.copySelection();
+  h.state.activeId = destination.id;
+  h.editing.pasteClipboard();
+  assert.deepEqual(destination.relations.map(r => r.modelId), ['forward', 'parallel', 'reverse']);
+  assert.deepEqual(destination.relations[0], existing);
+  const [first, second] = destination.elements.slice(2);
+  assert.deepEqual(destination.relations.slice(1).map(r => [r.from, r.to]), [
+    [first.id, second.id], [second.id, first.id],
+  ]);
+
+  h.state.models = structuredClone(h.state.models);
+  h.editing.pasteClipboard();
+  assert.deepEqual(destination.relations.map(r => r.modelId), ['forward', 'parallel', 'reverse']);
+  assert.deepEqual(Object.keys(h.state.models).sort(), Object.keys(models).sort());
+
+  h.state.projectId = 'another-project';
+  h.editing.pasteClipboard();
+  const imported = destination.relations.slice(3);
+  assert.equal(imported.length, 3);
+  assert.equal(new Set(imported.map(r => r.modelId)).size, 3);
+  assert.ok(imported.every(r => !(r.modelId in models)));
 }
 
 {
