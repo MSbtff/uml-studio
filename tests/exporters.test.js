@@ -64,9 +64,9 @@ const relation = (id, kind, from, to, extra) => ({
     ],
   };
   const overview = exportMermaid(landscape, models);
-  assert.match(overview, /^C4Context\n  title Commerce Overview\n/);
+  assert.match(overview, /^---\nconfig:\n  c4:\n    c4ShapeMargin: 100\n---\nC4Context\n  title Commerce Overview\n/);
   assert.match(overview, /System_Ext\(c4_identity, "Identity Provider"/);
-  assert.match(overview, /UpdateRelStyle\(c4_e_1, c4_e_1_2, \$offsetY="-32", \$offsetX="-42"\)/);
+  assert.match(overview, /UpdateRelStyle\(c4_e_1, c4_e_1_2, \$offsetY="-81", \$offsetX="-30"\)/);
 }
 
 assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements: [], relations: [] }, {}),

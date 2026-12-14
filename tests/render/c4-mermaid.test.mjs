@@ -407,13 +407,34 @@ test('renders a Landscape with distinct internal and external systems and their 
     { from: 'Orders', to: 'Billing', label: 'Creates invoices', protocol: '[HTTPS]' },
     { from: 'Billing', to: 'Identity Provider', label: 'Signs in', protocol: '[OIDC]' },
   ]);
-  assert.equal(svg.relationshipTextBounds.length, 4);
-  for (const label of svg.relationshipTextBounds) {
-    assert.ok(
-      svg.participants.every(({ bounds }) => separated(label, bounds)),
-      'Relationship labels must stay clear of the participant shapes',
-    );
-  }
+  assertClearRelationshipText(svg, 4);
+});
+
+test('keeps long Korean Landscape labels clear on opposite arrows with distinct protocols', async () => {
+  const models = {
+    orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
+    billing: { id: 'billing', kind: 'c4system', name: 'Billing' },
+    request: { id: 'request', kind: 'c4relationship', name: requestLabel, c4Technology: 'HTTPS' },
+    response: { id: 'response', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' },
+  };
+  const diagram = {
+    type: 'c4landscape',
+    name: 'Commerce Landscape',
+    elements: [
+      { id: 'source', modelId: 'orders' },
+      { id: 'target', modelId: 'billing', c4External: true },
+    ],
+    relations: [
+      { id: 'outbound', modelId: 'request', from: 'source', to: 'target' },
+      { id: 'inbound', modelId: 'response', from: 'target', to: 'source' },
+    ],
+  };
+  const svg = await renderExport('landscape-bidirectional', diagram, models);
+  assert.deepEqual(svg.arrows, [
+    { from: 'Orders', to: 'Billing', label: requestLabel, protocol: '[HTTPS]' },
+    { from: 'Billing', to: 'Orders', label: responseLabel, protocol: '[AMQP]' },
+  ]);
+  assertClearRelationshipText(svg, 4);
 });
 
 test('renders an empty Dynamic scenario with its title and no participants or arrows', async () => {
