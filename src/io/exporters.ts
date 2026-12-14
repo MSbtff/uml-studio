@@ -1431,7 +1431,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         ...(inside.length ? inside : [`    ${C4_DEFAULT_LAYOUT}`]), '  }');
     }
 
-    const labelLayout = isLandscape ? { x: -42, y: -32 } : isComponent ? { y: -32 } : 'spaced';
+    const labelLayout = isComponent ? { y: -32 } : 'spaced';
     appendC4Relationships(lines, diagram.relations, models, endpoints, labelLayout);
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';

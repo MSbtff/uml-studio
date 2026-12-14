@@ -1089,7 +1089,9 @@ test('C4 Landscape shares existing systems, opens their own L1 diagrams, and reo
   await openTab(landscapeName);
 
   const mermaid = await downloadFromToolbar(page, 'exportmermaid');
-  expect(mermaid.text).toMatch(/^C4Context\n  title C4 System Landscape\n/);
+  expect(mermaid.text).toMatch(
+    /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n---\nC4Context\n  title C4 System Landscape\n/,
+  );
   expect(mermaid.text).toMatch(/Person\(c4_\w+, "Buyer", ""\)/);
   expect(mermaid.text).toMatch(/System\(c4_\w+, "Orders", ""\)/);
   expect(mermaid.text).toMatch(/System\(c4_\w+, "Billing Hub", ""\)/);
