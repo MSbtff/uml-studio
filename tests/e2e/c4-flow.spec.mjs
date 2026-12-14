@@ -531,7 +531,9 @@ test('C4 L3 shares its L2 container and preserves edited components through save
 
   const mermaid = await downloadFromToolbar(page, 'exportmermaid');
   expect(mermaid.filename).toMatch(/\.mmd$/);
-  expect(mermaid.text).toMatch(/^C4Component\n/);
+  expect(mermaid.text).toMatch(
+    /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n    diagramMarginX: \d+\n---\nC4Component\n/,
+  );
   expect(mermaid.text).toMatch(/ContainerDb\(c4_\w+, "Invoice DB", "PostgreSQL", "Persists invoices"\)/);
   expect(mermaid.text).toMatch(/Container_Boundary\(c4_\w+, "Payments API<br\/>Node.js<br\/>Handles billing"\) {/);
   expect(mermaid.text).toMatch(/Component\(c4_\w+, "Invoice Controller", "Express", "Validates invoices"\)/);
@@ -782,7 +784,9 @@ test('C4 Deployment keeps environments and instances linked to L2 through JSON a
   await expect(instances('Orders Service')).toHaveCount(2);
   await expect(canvas).toContainText('Reads orders [SQL/TLS]');
   const production = await downloadFromToolbar(page, 'exportmermaid');
-  expect(production.text).toMatch(/^C4Deployment\n  title Deployment - Production\n/);
+  expect(production.text).toMatch(
+    /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n---\nC4Deployment\n  title Deployment - Production\n/,
+  );
   expect(production.text).toMatch(
     /  Deployment_Node\([^\n]+, "Production VPC", "AWS", ""\) {\n    Deployment_Node\([^\n]+, "API Cluster", "Kubernetes", "Runs API replicas"\) {/,
   );

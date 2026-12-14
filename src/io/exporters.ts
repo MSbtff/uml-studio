@@ -1312,9 +1312,23 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }));
   }
 
+  type DeploymentPlacement = { root: number; depth: number };
+  const C4_SHAPE_WIDTH = 216;
+  const C4_NODE_GAP = 50;
+  const C4_COMPONENT_SIDE_LABEL_WIDTH = 480;
+
+  function deploymentGap(from: string, to: string, placements?: ReadonlyMap<string, DeploymentPlacement>) {
+    const source = placements?.get(from);
+    const target = placements?.get(to);
+    if (!source || !target || source.root === target.root
+      || Math.floor(source.root / 2) !== Math.floor(target.root / 2)) return;
+    const right = source.root > target.root ? source : target;
+    return { width: C4_SHAPE_WIDTH + right.depth * C4_NODE_GAP, margins: source.depth + target.depth };
+  }
+
   function appendC4Relationships(
     lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
-    labelLayout?: 'spaced' | { x?: number; y: number },
+    layout: { components?: ReadonlySet<string>; placements?: ReadonlyMap<string, DeploymentPlacement> } = {},
   ) {
     const relationships = new Map<string, { from: string; to: string; labels: { name: string; protocol: string }[] }>();
     for (const relation of relations) {
@@ -1330,34 +1344,59 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }
 
     let shapeMargin = 0;
+    const { components, placements } = layout;
     const placed = new Set<string>();
-    for (const [pair, { from, to, labels }] of relationships) {
+    const entries = Array.from(relationships, ([pair, { from, to, labels }]) => {
       const [{ name, protocol }] = labels;
       const label = labels.length === 1 ? name : labels
         .map(entry => [entry.name, entry.protocol && `[${entry.protocol}]`].filter(Boolean).join(' '))
         .filter(Boolean).join('\n');
       const technology = labels.length === 1 ? `, "${c4MermaidText(protocol)}"` : '';
-      lines.push(`  Rel(${pair}, "${c4MermaidText(label)}"${technology})`);
+      const statement = `  Rel(${pair}, "${c4MermaidText(label)}"${technology})`;
+      if (!label && !protocol) return { statement };
 
-      let offsets = labelLayout === 'spaced' ? undefined : labelLayout;
-      if (labelLayout === 'spaced' && (label || protocol)) {
-        const labelLines = label.split(/\r\n?|\n/);
-        const protocolLines = labels.length === 1 && protocol ? `[${protocol}]`.split(/\r\n?|\n/) : [];
-        const width = estimateC4RelationshipTextWidth([...labelLines, ...protocolLines]);
-        const extraHeight = (Math.max(labelLines.length, protocolLines.length) - 1) * 6;
-        const reverse = placed.has(`${to}, ${from}`);
-        offsets = { x: -Math.round(width / 2), y: reverse ? 66 + extraHeight : -81 - extraHeight };
-        shapeMargin = Math.max(shapeMargin, 100 + extraHeight, Math.ceil(width / 2) + 18);
-        placed.add(pair);
+      const labelLines = label.split(/\r\n?|\n/);
+      const protocolLines = labels.length === 1 && protocol ? `[${protocol}]`.split(/\r\n?|\n/) : [];
+      const width = estimateC4RelationshipTextWidth([...labelLines, ...protocolLines]);
+      const extraHeight = (Math.max(labelLines.length, protocolLines.length) - 1) * 6;
+      const reverse = placed.has(`${to}, ${from}`);
+      placed.add(pair);
+      const crossComponent = components && components.has(from) !== components.has(to);
+      const gap = deploymentGap(from, to, placements);
+      const halfWidth = Math.ceil(width / 2);
+      if (crossComponent && components.size > 1 && width <= C4_COMPONENT_SIDE_LABEL_WIDTH) {
+        shapeMargin = Math.max(shapeMargin, 80 + extraHeight);
+      } else if (gap) {
+        shapeMargin = Math.max(shapeMargin, 120 + extraHeight, halfWidth - C4_SHAPE_WIDTH / 2 + 52);
+      } else {
+        shapeMargin = Math.max(shapeMargin, 100 + extraHeight, halfWidth + 18);
       }
-      if (offsets) {
-        const x = offsets.x === undefined ? '' : `, $offsetX="${offsets.x}"`;
-        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${offsets.y}"${x})`);
-      }
-    }
+      return { statement, style: { pair, halfWidth, extraHeight, reverse, crossComponent, gap } };
+    });
 
     if (shapeMargin) {
-      lines.unshift('---', 'config:', '  c4:', `    c4ShapeMargin: ${shapeMargin}`, '---');
+      const padding = components ? ['    diagramMarginX: 12'] : [];
+      lines.unshift('---', 'config:', '  c4:', `    c4ShapeMargin: ${shapeMargin}`, ...padding, '---');
+    }
+    for (const { statement, style } of entries) {
+      lines.push(statement);
+      if (!style) continue;
+      const { pair, halfWidth, extraHeight, reverse, crossComponent, gap } = style;
+      let x = -halfWidth;
+      let above = 81;
+      let below = 66;
+      if (crossComponent) {
+        if (halfWidth * 2 <= C4_COMPONENT_SIDE_LABEL_WIDTH) x = 35;
+        above = Math.ceil(shapeMargin / 2) + 40;
+        below = 110;
+      } else if (gap) {
+        const distance = Math.round((gap.width + gap.margins * shapeMargin) / 2);
+        x += reverse ? distance : -distance;
+        above = 106;
+        below = 110;
+      }
+      const y = reverse ? below + extraHeight : -above - extraHeight;
+      lines.push(`  UpdateRelStyle(${pair}, $offsetY="${y}", $offsetX="${x}")`);
     }
   }
 
@@ -1375,22 +1414,25 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const environment = diagram.c4Environment === 'staging' ? 'Staging' : 'Production';
     const lines = ['C4Deployment', `  title Deployment - ${environment}`];
     const endpoints = new Map<string, string>();
-    function writeNode({ view, model }: typeof views[number], indent: string) {
+    const placements = new Map<string, DeploymentPlacement>();
+    function writeNode({ view, model }: typeof views[number], root: number, depth: number) {
+      const indent = '  '.repeat(depth + 1);
       const id = ids.get(view.id)!;
       if (model.kind === 'c4container') {
         lines.push(indent + c4MermaidElement(model.c4ContainerType === 'database' ? 'ContainerDb' : 'Container', id, model));
         endpoints.set(view.id, id);
+        placements.set(id, { root, depth });
         return;
       }
       lines.push(`${indent}${c4MermaidElement('Deployment_Node', id, model)} {`);
       const children = grouped.get(view.id);
-      if (children) children.forEach(item => writeNode(item, indent + '  '));
+      if (children) children.forEach(item => writeNode(item, root, depth + 1));
       else lines.push(indent + '  ' + C4_DEFAULT_LAYOUT);
       lines.push(indent + '}');
     }
-    grouped.get(null)?.forEach(item => writeNode(item, '  '));
+    grouped.get(null)?.forEach((item, root) => writeNode(item, root, 0));
     if (lines.length === 2) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
-    appendC4Relationships(lines, diagram.relations, models, endpoints, { y: -32 });
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { placements });
     return lines.join('\n') + '\n';
   }
 
@@ -1411,6 +1453,20 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const title = isLandscape && c4MermaidTitle(diagram.name);
     if (title) lines.push(`  title ${title}`);
     const inside: string[] = [];
+    const linked: string[] = [];
+    const components = isComponent ? new Set(views.filter(({ model }) => model.kind === 'c4component')
+      .map(({ view }) => ids.get(view.id)!)) : undefined;
+    const linkedComponents = new Set<string>();
+    if (components) {
+      for (const relation of diagram.relations) {
+        const from = ids.get(relation.from);
+        const to = ids.get(relation.to);
+        if (!from || !to || components.has(from) === components.has(to)
+          || relation.from === boundary?.view.id || relation.to === boundary?.view.id
+          || c4ExportModel(relation, models).kind !== 'c4relationship') continue;
+        linkedComponents.add(components.has(from) ? from : to);
+      }
+    }
     const endpoints = new Map<string, string>();
 
     for (const { view, model } of views) {
@@ -1418,8 +1474,9 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const id = ids.get(view.id)!;
       const statement = c4MermaidParticipant(id, model, c4Model.isExternalSystem(diagram.type, view, view === focus));
       endpoints.set(view.id, id);
-      if (boundary && view.parentId === boundary.view.id) inside.push(`    ${statement}`);
-      else lines.push(`  ${statement}`);
+      if (boundary && view.parentId === boundary.view.id) {
+        (linkedComponents.has(id) ? linked : inside).push(`    ${statement}`);
+      } else lines.push(`  ${statement}`);
     }
 
     if (boundary) {
@@ -1427,12 +1484,12 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const label = [model.name?.trim() || (isComponent ? 'Container' : 'System'),
         isComponent ? model.c4Technology : undefined, model.c4Description].filter(Boolean).join('\n');
       const type = isComponent ? 'Container_Boundary' : 'System_Boundary';
+      if (!linked.length && !inside.length) inside.push(`    ${C4_DEFAULT_LAYOUT}`);
       lines.push(`  ${type}(${ids.get(boundary.view.id)}, "${c4MermaidText(label)}") {`,
-        ...(inside.length ? inside : [`    ${C4_DEFAULT_LAYOUT}`]), '  }');
+        ...linked, ...inside, '  }');
     }
 
-    const labelLayout = isComponent ? { y: -32 } : 'spaced';
-    appendC4Relationships(lines, diagram.relations, models, endpoints, labelLayout);
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { components });
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
   }
