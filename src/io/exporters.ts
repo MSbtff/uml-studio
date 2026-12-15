@@ -1372,6 +1372,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const [labelY] = available.splice(nearest, 1);
       const y = Math.round(labelY - centerY - (hasProtocolLine ? 8 : 0));
       const centerX = (source.x + target.x) / 2;
+      if (columns === 1) return { x: Math.round(svgWidth / 2 - centerX) - halfWidth, y };
       const side = source.x < svgWidth / 2 - margin / 2 ? 80 : -2 * halfWidth - 80;
       const x = Math.max(16 - centerX, Math.min(svgWidth - centerX - 2 * halfWidth - 16, sameRow ? -halfWidth : side));
       return { x, y };
