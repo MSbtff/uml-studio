@@ -39,13 +39,13 @@ async function renderExport(name, diagram, models, width = 1440) {
       { name, source },
     );
     await writeFile(new URL(`${name}.svg`, artifactDirectory), markup);
-    return await page.locator('main svg').evaluate(inspectSvg);
+    return await page.locator('main svg').evaluate(inspectSvg, diagram.type === 'c4landscape');
   } finally {
     await page.close();
   }
 }
 
-function inspectSvg(svg) {
+function inspectSvg(svg, checkPaths) {
   const text = (element) => {
     const rows = element?.querySelectorAll('.row');
     return rows?.length ? [...rows].map((row) => row.textContent).join(' ') : (element?.textContent.trim() ?? '');
@@ -125,6 +125,25 @@ function inspectSvg(svg) {
     }
     return { ...arrowEndpoints(arrow, participants), label: lines.join('\n'), protocol };
   });
+  const pathCollisions = [];
+  if (checkPaths) {
+    for (const [index, arrow] of arrowElements.entries()) {
+      const matrix = arrow.getScreenCTM();
+      const length = arrow.getTotalLength();
+      const steps = Math.max(1, Math.ceil(length));
+      for (let step = 0; step <= steps; step++) {
+        const point = arrow.getPointAtLength((step * length) / steps).matrixTransform(matrix);
+        const hit = relationshipTextBounds.findIndex(
+          ({ left, right, top, bottom }) =>
+            point.x >= left - 2 && point.x <= right + 2 && point.y >= top - 2 && point.y <= bottom + 2,
+        );
+        if (hit !== -1) {
+          pathCollisions.push({ arrow: index, type: arrow.localName, text: hit });
+          break;
+        }
+      }
+    }
+  }
   return {
     namespace: svg.namespaceURI,
     diagramType,
@@ -135,6 +154,7 @@ function inspectSvg(svg) {
     viewport: boundsOf(svg),
     arrowBounds: arrowElements.map(boundsOf),
     relationshipTextBounds,
+    pathCollisions,
   };
 }
 
@@ -158,6 +178,7 @@ function separated(first, second) {
 
 function assertClearRelationshipText(svg, expectedCount) {
   assert.equal(svg.relationshipTextBounds.length, expectedCount);
+  assert.deepEqual(svg.pathCollisions, [], 'Relationship paths must stay clear of labels and protocols');
   for (const [index, label] of svg.relationshipTextBounds.entries()) {
     assert.ok(inside(label, svg.viewport), 'Relationship text must fit inside the SVG');
     assert.ok(
@@ -480,9 +501,14 @@ test('keeps long Korean Landscape labels clear on opposite arrows with distinct 
 });
 
 for (const [scenario, systems, pairs] of [
+  ['single', 'AB', ['AB']],
+  ['opposite', 'AB', ['AB', 'BA']],
+  ['dense', 'ABCDEF', ['AD', 'BC', 'AC', 'DB', 'AF', 'CA', 'EB', 'FA', 'DE', 'EF']],
+  ['diagonal', 'ABCD', ['AD']],
   ['crossing', 'ABCD', ['AD', 'BC']],
   ['roundtrip', 'ABCD', ['AD', 'BC', 'DA', 'CB', 'AB', 'CD']],
   ['mixed', 'ABCD', ['AB', 'BC', 'CA', 'DB']],
+  ['person', 'ABCDE', ['CB', 'ED', 'AD', 'BC']],
   ['parallel', 'ABCD', ['AD', 'AD', 'BC', 'DA']],
   ['wide', 'ABC', ['AB', 'AC']],
   ['triangle', 'ABC', ['AB', 'BC', 'AC']],
@@ -493,6 +519,10 @@ for (const [scenario, systems, pairs] of [
       const models = {};
       const elements = [...systems].map((id) => {
         models[id] = { id, kind: 'c4system', name: 'System ' + id };
+        if (scenario === 'person') {
+          if (id === 'D') models[id] = { id, kind: 'c4person', name: 'Buyer' };
+          if (id === 'B') models[id].c4Description = 'Handles orders';
+        }
         if (scenario === 'mixed') {
           if (id === 'A') models[id] = { id, kind: 'c4person', name: 'Buyer' };
           else models[id].c4Description = 'Orders and billing';
@@ -506,6 +536,12 @@ for (const [scenario, systems, pairs] of [
           scenario === 'wide' ? requestLabel.repeat(3) : `${from} → ${to} ${index % 2 ? responseLabel : requestLabel}`,
         protocol: ['HTTPS', 'AMQP', 'gRPC', 'SQL/TLS'][index % 4],
       }));
+      if (scenario === 'person') {
+        for (const [index, label] of [responseLabel, responseLabel, 'Sends', requestLabel].entries()) {
+          expected[index].label = label;
+          expected[index].protocol = index === 3 ? '' : 'SQL/TLS';
+        }
+      }
       const relations = pairs.map(([from, to], index) => {
         const id = 'edge-' + index;
         models[id] = {
@@ -522,7 +558,7 @@ for (const [scenario, systems, pairs] of [
         models,
         width,
       );
-      const arrows = expected.map((edge) => ({ ...edge, protocol: `[${edge.protocol}]` }));
+      const arrows = expected.map((edge) => ({ ...edge, protocol: edge.protocol ? `[${edge.protocol}]` : '' }));
       if (scenario === 'parallel') {
         const [first, second] = arrows;
         arrows.splice(0, 2, {
@@ -539,7 +575,10 @@ for (const [scenario, systems, pairs] of [
         assert.ok(a.top === b.top && c.top === d.top && a.bottom < c.top);
         assert.ok(!separated(...svg.arrowBounds));
       }
-      assertClearRelationshipText(svg, 2 * arrows.length);
+      assertClearRelationshipText(
+        svg,
+        arrows.reduce((count, arrow) => count + arrow.label.split('\n').length + Number(Boolean(arrow.protocol)), 0),
+      );
     });
   }
 }
