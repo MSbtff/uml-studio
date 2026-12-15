@@ -69,6 +69,27 @@ const relation = (id, kind, from, to, extra) => ({
   assert.match(overview, /UpdateRelStyle\(c4_e_1, c4_e_1_2, \$offsetY="-81", \$offsetX="-30"\)/);
 }
 
+{
+  const diagram = {
+    type: 'c4landscape',
+    elements: ['a', 'b', 'note', 'c', 'd'].map(id => element(id, id === 'note' ? 'note' : 'c4system', id)),
+    relations: [
+      relation('ad', 'c4relationship', 'a', 'd', { name: '결제 요청', c4Technology: 'HTTPS' }),
+      relation('bc', 'c4relationship', 'b', 'c', { name: '승인 요청', c4Technology: 'AMQP' }),
+      relation('da', 'c4relationship', 'd', 'a', { name: '처리 결과', c4Technology: 'gRPC' }),
+    ],
+  };
+  const original = structuredClone(diagram);
+  const source = exportMermaid(diagram, {});
+  assert.match(source, /UpdateLayoutConfig\(\$c4ShapeInRow="2"\)/);
+  const offsets = [...source.matchAll(/UpdateRelStyle\(.+?\$offsetY="(-?\d+)"/g)].map(match => match[1]);
+  assert.equal(new Set(offsets).size, 3);
+  assert.equal(exportMermaid(diagram, {}), source);
+  assert.deepEqual(diagram, original);
+  assert.equal(exportMermaid({ ...diagram, elements: diagram.elements.filter(view => view.kind !== 'note') }, {}), source);
+  assert.doesNotMatch(exportMermaid({ ...diagram, type: 'c4context' }, {}), /UpdateLayoutConfig/);
+}
+
 assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements: [], relations: [] }, {}),
   'C4Context\n  title Commerce ＃1\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
 
