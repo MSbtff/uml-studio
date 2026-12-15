@@ -113,13 +113,17 @@ function inspectSvg(svg) {
     return [{ name: text(title), bounds: boundsOf(boundary), heading }];
   });
   const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
+  const relationshipTextBounds = [];
   const arrows = arrowElements.map((arrow) => {
-    const label = arrow.nextElementSibling;
-    return {
-      ...arrowEndpoints(arrow, participants),
-      label: text(label),
-      protocol: text(label?.nextElementSibling),
-    };
+    const lines = [];
+    let protocol = '';
+    for (let label = arrow.nextElementSibling; label?.matches('text'); label = label.nextElementSibling) {
+      if (!text(label)) continue;
+      relationshipTextBounds.push(boundsOf(label));
+      if (label.getAttribute('font-style') === 'italic') protocol = text(label);
+      else lines.push(text(label));
+    }
+    return { ...arrowEndpoints(arrow, participants), label: lines.join('\n'), protocol };
   });
   return {
     namespace: svg.namespaceURI,
@@ -130,13 +134,7 @@ function inspectSvg(svg) {
     arrows,
     viewport: boundsOf(svg),
     arrowBounds: arrowElements.map(boundsOf),
-    relationshipTextBounds: arrowElements.flatMap((arrow) => {
-      const labels = [];
-      for (let label = arrow.nextElementSibling; label?.matches('text'); label = label.nextElementSibling) {
-        labels.push(boundsOf(label));
-      }
-      return labels;
-    }),
+    relationshipTextBounds,
   };
 }
 
@@ -480,6 +478,71 @@ test('keeps long Korean Landscape labels clear on opposite arrows with distinct 
   ]);
   assertClearRelationshipText(svg, 4);
 });
+
+for (const [scenario, systems, pairs] of [
+  ['crossing', 'ABCD', ['AD', 'BC']],
+  ['roundtrip', 'ABCD', ['AD', 'BC', 'DA', 'CB', 'AB', 'CD']],
+  ['mixed', 'ABCD', ['AB', 'BC', 'CA', 'DB']],
+  ['parallel', 'ABCD', ['AD', 'AD', 'BC', 'DA']],
+  ['wide', 'ABC', ['AB', 'AC']],
+  ['triangle', 'ABC', ['AB', 'BC', 'AC']],
+  ['multiple', 'ABCDEF', ['AB', 'BA', 'BC', 'CD', 'DE', 'EF', 'FA']],
+]) {
+  for (const width of [800, 1440]) {
+    test(`keeps ${scenario} Landscape relationships legible at ${width}px`, async () => {
+      const models = {};
+      const elements = [...systems].map((id) => {
+        models[id] = { id, kind: 'c4system', name: 'System ' + id };
+        if (scenario === 'mixed') {
+          if (id === 'A') models[id] = { id, kind: 'c4person', name: 'Buyer' };
+          else models[id].c4Description = 'Orders and billing';
+        }
+        return { id, modelId: id, c4External: id === systems.at(-1) };
+      });
+      const expected = pairs.map(([from, to], index) => ({
+        from: models[from].name,
+        to: models[to].name,
+        label:
+          scenario === 'wide' ? requestLabel.repeat(3) : `${from} → ${to} ${index % 2 ? responseLabel : requestLabel}`,
+        protocol: ['HTTPS', 'AMQP', 'gRPC', 'SQL/TLS'][index % 4],
+      }));
+      const relations = pairs.map(([from, to], index) => {
+        const id = 'edge-' + index;
+        models[id] = {
+          id,
+          kind: 'c4relationship',
+          name: expected[index].label,
+          c4Technology: expected[index].protocol,
+        };
+        return { id, modelId: id, from, to };
+      });
+      const svg = await renderExport(
+        `landscape-${scenario}-${width}`,
+        { type: 'c4landscape', name: 'Commerce Landscape', elements, relations },
+        models,
+        width,
+      );
+      const arrows = expected.map((edge) => ({ ...edge, protocol: `[${edge.protocol}]` }));
+      if (scenario === 'parallel') {
+        const [first, second] = arrows;
+        arrows.splice(0, 2, {
+          from: first.from,
+          to: first.to,
+          label: `${first.label} ${first.protocol}\n${second.label} ${second.protocol}`,
+          protocol: '',
+        });
+      }
+      assert.deepEqual(svg.arrows, arrows);
+      if (scenario === 'crossing') {
+        const [a, b, c, d] = svg.participants.map(({ bounds }) => bounds);
+        assert.ok(a.right < b.left && c.right < d.left);
+        assert.ok(a.top === b.top && c.top === d.top && a.bottom < c.top);
+        assert.ok(!separated(...svg.arrowBounds));
+      }
+      assertClearRelationshipText(svg, 2 * arrows.length);
+    });
+  }
+}
 
 test('renders an empty Dynamic scenario with its title and no participants or arrows', async () => {
   const svg = await renderExport(
