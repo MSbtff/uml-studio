@@ -1339,8 +1339,6 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     labels: LandscapeLabel[], groupSize: number, columns: 1 | 2,
   ) {
     const tallShapes = [...heights.values()].some(height => height >= C4_PERSON_HEIGHT);
-    const inset = tallShapes ? 52 : 24;
-    const lineClearance = tallShapes ? 52 : 32;
     const laneHeight = 24 * Math.max(2, groupSize) + (tallShapes ? 16 : 0);
     const clearance = 14;
     const lanes = Math.floor(2 * (LANDSCAPE_MARGIN - clearance) / laneHeight);
@@ -1348,6 +1346,9 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const lanesPerGap = Math.max(lanes, Math.ceil(labels.length / (rows + 1)));
     if (columns === 2 && lanesPerGap > lanes) return;
     const labelWidth = labels.reduce((max, label) => Math.max(max, 2 * label.halfWidth), 0);
+    const textPadding = columns === 1 ? Math.ceil(labelWidth / 12) : 0;
+    const inset = Math.max(textPadding, tallShapes ? 52 : 24);
+    const lineClearance = Math.max(textPadding, tallShapes ? 52 : 32);
     const sideMargin = Math.ceil((labelWidth + inset + lineClearance - C4_SHAPE_WIDTH / 2) / 2);
     const margin = columns === 2 ? LANDSCAPE_MARGIN
       : Math.max(LANDSCAPE_MARGIN, sideMargin, lanesPerGap * laneHeight / 2 + clearance);
