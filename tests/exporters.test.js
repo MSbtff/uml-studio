@@ -353,7 +353,7 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     ],
   };
   const output = exportMermaid(diagram, {});
-  assert.match(output, /^C4Dynamic\n  title Order ＃42； ＜checkout＞\n/);
+  assert.match(output, /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n    diagramMarginX: 12\n---\nC4Dynamic\n  title Order ＃42； ＜checkout＞\n/);
   assert.match(output, /System\(c4_orders, "Orders", "Accepts orders"\)/);
   assert.match(output, /Component\(c4_processor, "Processor", "TypeScript", ""\)/);
   assert.match(output, /Person\(step_2_source, "Buyer", ""\)/);

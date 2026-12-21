@@ -970,7 +970,7 @@ test('C4 Dynamic adds participants in a batch and preserves edited scenario step
   await expect(participant('Orders Service')).toHaveCount(1);
   await expect(relation('Retry order')).toContainText('2. Retry order [HTTPS]');
   const mermaid = await downloadFromToolbar(page, 'exportmermaid');
-  expect(mermaid.text).toMatch(/^C4Dynamic\n  title Checkout\n/);
+  expect(mermaid.text).toMatch(/^C4Dynamic\n  title Checkout\n/m);
   expect(mermaid.text.match(/Container\(\w+, "Orders Service", "Node.js", "Receives orders"\)/g)).toHaveLength(1);
   expect(mermaid.text.split('\n').filter((line) => line.trimStart().startsWith('RelIndex('))).toEqual([
     expect.stringMatching(/RelIndex\(1, c4_\w+, c4_\w+, "Submit order", "HTTPS"\)/),
