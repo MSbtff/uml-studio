@@ -1334,15 +1334,76 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     pair: string; from: string; to: string; halfWidth: number; reverse: boolean; hasProtocolLine: boolean;
   };
 
+  type LandscapeParticipant = { height: number; statement: string };
+  type LandscapeEdge = { from: string; to: string };
+
+  function landscapeOrder(participants: ReadonlyMap<string, LandscapeParticipant>, edges: LandscapeEdge[], columns: number) {
+    const ids = [...participants.keys()];
+    const neighbors = new Map(ids.map(id => [id, new Map<string, boolean>()]));
+    for (const { from, to } of edges) {
+      const reciprocal = neighbors.get(from)!.has(to);
+      neighbors.get(from)!.set(to, reciprocal);
+      neighbors.get(to)!.set(from, reciprocal);
+    }
+    function improve(order: string[]) {
+      const positions = new Map(order.map((id, index) => [id, index]));
+      function cost(id: string, slot: number, skip?: string) {
+        let score = 0;
+        for (const [other, reciprocal] of neighbors.get(id)!) {
+          if (other === skip) continue;
+          const target = positions.get(other)!;
+          const rows = Math.abs(Math.floor(slot / columns) - Math.floor(target / columns));
+          const diagonal = rows > 0 && slot % columns !== target % columns;
+          const intervening = Math.max(0, rows - (diagonal ? 2 : 1));
+          score += intervening * (edges.length + 1);
+          if (reciprocal && !diagonal) score++;
+        }
+        return score;
+      }
+      for (let pass = 0; pass < 4; pass++) {
+        let changed = false;
+        for (const [i, a] of order.entries()) {
+          if (!cost(a, i)) continue;
+          let best = i;
+          let gain = 0;
+          for (const [j, b] of order.entries()) {
+            if (i === j) continue;
+            const delta = cost(a, i, b) + cost(b, j, a) - cost(a, j, b) - cost(b, i, a);
+            if (delta > gain) {
+              best = j;
+              gain = delta;
+            }
+          }
+          if (best === i) continue;
+          const b = order[best];
+          order[i] = b;
+          order[best] = a;
+          positions.set(a, best);
+          positions.set(b, i);
+          changed = true;
+        }
+        if (!changed) break;
+      }
+      return { order, score: order.reduce((sum, id, i) => sum + cost(id, i), 0) };
+    }
+    const original = improve(ids);
+    if (!original.score) return original.order;
+    const connected = improve([...new Set([...edges.flatMap(({ from, to }) => [from, to]), ...participants.keys()])]);
+    return connected.score < original.score ? connected.order : original.order;
+  }
+
   function landscapeLabelLayout(
-    heights: ReadonlyMap<string, number>, edges: { from: string; to: string }[],
+    participants: ReadonlyMap<string, LandscapeParticipant>, edges: LandscapeEdge[],
     labels: LandscapeLabel[], groupSize: number, columns: 1 | 2,
   ) {
-    const tallShapes = [...heights.values()].some(height => height >= C4_PERSON_HEIGHT);
-    const laneHeight = 24 * Math.max(2, groupSize) + (tallShapes ? 16 : 0);
-    const clearance = 14;
+    const tallShapes = [...participants.values()].some(({ height }) => height >= C4_PERSON_HEIGHT);
+    const preferredHeight = 24 * Math.max(2, groupSize) + (tallShapes ? 16 : 0);
+    const outerCapacity = 2 * Math.floor(2 * (LANDSCAPE_MARGIN - 14) / preferredHeight);
+    const compact = !tallShapes && groupSize <= 2 && labels.length > outerCapacity;
+    const laneHeight = compact ? 40 : preferredHeight;
+    const clearance = compact ? 10 : 14;
     const lanes = Math.floor(2 * (LANDSCAPE_MARGIN - clearance) / laneHeight);
-    const rows = Math.ceil(heights.size / columns);
+    const rows = Math.ceil(participants.size / columns);
     const lanesPerGap = Math.max(lanes, Math.ceil(labels.length / (rows + 1)));
     if (columns === 2 && lanesPerGap > lanes) return;
     const labelWidth = labels.reduce((max, label) => Math.max(max, 2 * label.halfWidth), 0);
@@ -1356,15 +1417,15 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const svgWidth = columns * columnWidth + margin + 3 * C4_COMPACT_PADDING;
     const positions = new Map<string, { row: number; x: number; top: number; bottom: number }>();
     const gaps = [-margin];
-    let index = 0;
-    for (const [id, height] of heights) {
+    const order = landscapeOrder(participants, edges, columns);
+    for (const [index, id] of order.entries()) {
+      const { height } = participants.get(id)!;
       const row = Math.floor(index / columns);
       const top = gaps[row] + margin;
       const bottom = top + height;
       const x = 2 * C4_COMPACT_PADDING + (index % columns + 0.5) * columnWidth;
       positions.set(id, { row, x, top, bottom });
       gaps[row + 1] = Math.max(gaps[row + 1] ?? 0, bottom + margin);
-      index++;
     }
 
     const available = gaps.flatMap(center => Array.from({ length: lanesPerGap }, (_, lane) => ({
@@ -1420,13 +1481,13 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const left = anchor && !sameRow && lane.right === 0 ? align(anchor.x) : best.x;
       offsets.set(style.pair, { x: Math.round(left - centerX), y });
     }
-    return { margin, columns, offsets };
+    return { margin, columns, offsets, order };
   }
 
   function appendC4Relationships(
     lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
     layout: {
-      landscape?: ReadonlyMap<string, number>;
+      landscape?: ReadonlyMap<string, LandscapeParticipant>;
       components?: ReadonlySet<string>;
       placements?: ReadonlyMap<string, DeploymentPlacement>;
     } = {},
@@ -1479,14 +1540,17 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     });
 
     let landscape;
-    if (layout.landscape && shapeMargin) {
+    if (layout.landscape && relationships.size) {
       const edges = [...relationships.values()];
       const labels = entries.flatMap(({ style }) => style ? [style] : []);
       landscape = landscapeLabelLayout(layout.landscape, edges, labels, maxGroupSize, 2)
         ?? landscapeLabelLayout(layout.landscape, edges, labels, maxGroupSize, 1);
     }
+    if (layout.landscape) {
+      for (const id of landscape?.order ?? layout.landscape.keys()) lines.push(layout.landscape.get(id)!.statement);
+    }
+    if (landscape) shapeMargin = landscape.margin;
     if (shapeMargin) {
-      if (landscape) shapeMargin = landscape.margin;
       const padding = components || landscape ? [`    diagramMarginX: ${C4_COMPACT_PADDING}`] : [];
       lines.unshift('---', 'config:', '  c4:', `    c4ShapeMargin: ${shapeMargin}`, ...padding, '---');
     }
@@ -1586,13 +1650,18 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       }
     }
     const endpoints = new Map<string, string>();
+    const landscape = isLandscape ? new Map<string, LandscapeParticipant>() : undefined;
 
     for (const { view, model } of views) {
       if (view === boundary?.view) continue;
       const id = ids.get(view.id)!;
       const statement = c4MermaidParticipant(id, model, c4Model.isExternalSystem(diagram.type, view, view === focus));
       endpoints.set(view.id, id);
-      if (boundary && view.parentId === boundary.view.id) {
+      if (landscape) {
+        const descriptionLines = model.c4Description ? model.c4Description.split(/\r\n?|\n/).length : 0;
+        const height = (model.kind === 'c4person' ? C4_PERSON_HEIGHT : 72) + 17 * descriptionLines;
+        landscape.set(id, { height, statement: `  ${statement}` });
+      } else if (boundary && view.parentId === boundary.view.id) {
         (linkedComponents.has(id) ? linked : inside).push(`    ${statement}`);
       } else lines.push(`  ${statement}`);
     }
@@ -1607,11 +1676,6 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         ...linked, ...inside, '  }');
     }
 
-    const landscape = isLandscape ? new Map(views.map(({ view, model }) => {
-      const descriptionLines = model.c4Description ? model.c4Description.split(/\r\n?|\n/).length : 0;
-      const height = (model.kind === 'c4person' ? C4_PERSON_HEIGHT : 72) + 17 * descriptionLines;
-      return [ids.get(view.id)!, height];
-    })) : undefined;
     appendC4Relationships(lines, diagram.relations, models, endpoints, { components, landscape });
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
