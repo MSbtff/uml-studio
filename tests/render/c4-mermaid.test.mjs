@@ -60,12 +60,12 @@ function inspectSvg(svg, checkPaths) {
         return candidate;
       }
       return closest;
-    }, null)?.name;
+    }, null);
   const arrowEndpoints = (arrow, shapes) => {
     const matrix = arrow.getScreenCTM();
     return {
-      from: nearestShape(arrow.getPointAtLength(0).matrixTransform(matrix), shapes),
-      to: nearestShape(arrow.getPointAtLength(arrow.getTotalLength()).matrixTransform(matrix), shapes),
+      from: nearestShape(arrow.getPointAtLength(0).matrixTransform(matrix), shapes)?.name,
+      to: nearestShape(arrow.getPointAtLength(arrow.getTotalLength()).matrixTransform(matrix), shapes)?.name,
     };
   };
 
@@ -95,7 +95,8 @@ function inspectSvg(svg, checkPaths) {
     };
   }
 
-  const participants = [...svg.querySelectorAll('.c4-name')].map((label) => {
+  const participantLabels = [...svg.querySelectorAll('.c4-name')];
+  const participants = participantLabels.map((label) => {
     const shape = label.closest('.label').parentElement;
     const outline = shape.querySelector(':scope > .label-container');
     return {
@@ -126,22 +127,54 @@ function inspectSvg(svg, checkPaths) {
     return { ...arrowEndpoints(arrow, participants), label: lines.join('\n'), protocol };
   });
   const pathCollisions = [];
+  const shapeCollisions = [];
+  const sharedPaths = [];
   if (checkPaths) {
+    const outlines = participantLabels.map((name) =>
+      [
+        ...name
+          .closest('.label')
+          .parentElement.querySelectorAll(':scope > .label-container, :scope > .label-container *'),
+      ]
+        .filter((shape) => shape instanceof SVGGeometryElement)
+        .map((shape) => ({ shape, inverse: shape.getScreenCTM().inverse() })),
+    );
+    if (outlines.some((parts) => !parts.length)) throw new Error('Missing Landscape participant outline');
+    const inversePaths = arrowElements.map((arrow) => arrow.getScreenCTM().inverse());
     for (const [index, arrow] of arrowElements.entries()) {
       const matrix = arrow.getScreenCTM();
       const length = arrow.getTotalLength();
       const steps = Math.max(1, Math.ceil(length));
+      const ends = [0, length].map((d) =>
+        nearestShape(arrow.getPointAtLength(d).matrixTransform(matrix), participants),
+      );
+      const others = outlines.filter((_, i) => !ends.includes(participants[i])).flat();
+      const runs = new Array(index).fill(0);
+      const longest = new Array(index).fill(0);
+      let crossesShape = false;
       for (let step = 0; step <= steps; step++) {
         const point = arrow.getPointAtLength((step * length) / steps).matrixTransform(matrix);
+        if (others.some(({ shape, inverse }) => shape.isPointInFill(point.matrixTransform(inverse)))) {
+          crossesShape = true;
+        }
+        for (let i = 0; i < index; i++) {
+          runs[i] = arrowElements[i].isPointInStroke(point.matrixTransform(inversePaths[i]))
+            ? runs[i] + length / steps
+            : 0;
+          longest[i] = Math.max(longest[i], runs[i]);
+        }
         const hit = relationshipTextBounds.findIndex(
           ({ left, right, top, bottom }) =>
             point.x >= left - 2 && point.x <= right + 2 && point.y >= top - 2 && point.y <= bottom + 2,
         );
-        if (hit !== -1) {
+        if (hit !== -1 && pathCollisions.at(-1)?.arrow !== index) {
           pathCollisions.push({ arrow: index, type: arrow.localName, text: hit });
-          break;
         }
       }
+      if (crossesShape) shapeCollisions.push(index);
+      longest.forEach((distance, i) => {
+        if (distance >= 16) sharedPaths.push([i, index, Math.round(distance)]);
+      });
     }
   }
   return {
@@ -155,6 +188,8 @@ function inspectSvg(svg, checkPaths) {
     arrowBounds: arrowElements.map(boundsOf),
     relationshipTextBounds,
     pathCollisions,
+    shapeCollisions,
+    sharedPaths,
   };
 }
 
@@ -178,6 +213,10 @@ function separated(first, second) {
 
 function assertClearRelationshipText(svg, expectedCount) {
   assert.equal(svg.relationshipTextBounds.length, expectedCount);
+  if (svg.participants.length > 2) {
+    assert.deepEqual(svg.sharedPaths, [], 'Arrows must not follow another stroke for 16 SVG units');
+  }
+  assert.deepEqual(svg.shapeCollisions, [], 'An arrow must avoid other participants');
   assert.deepEqual(svg.pathCollisions, [], 'Relationship paths must stay clear of labels and protocols');
   for (const [index, label] of svg.relationshipTextBounds.entries()) {
     assert.ok(inside(label, svg.viewport), 'Relationship text must fit inside the SVG');
@@ -500,10 +539,13 @@ test('keeps long Korean Landscape labels clear on opposite arrows with distinct 
   assertClearRelationshipText(svg, 4);
 });
 
+const densePairs = ['AD', 'BC', 'AC', 'DB', 'AF', 'CA', 'EB', 'FA', 'DE', 'EF'];
+
 for (const [scenario, systems, pairs] of [
   ['single', 'AB', ['AB']],
   ['opposite', 'AB', ['AB', 'BA']],
-  ['dense', 'ABCDEF', ['AD', 'BC', 'AC', 'DB', 'AF', 'CA', 'EB', 'FA', 'DE', 'EF']],
+  ['dense', 'ABCDEF', densePairs],
+  ['reordered', 'ABEDCF', densePairs],
   ['diagonal', 'ABCD', ['AD']],
   ['crossing', 'ABCD', ['AD', 'BC']],
   ['roundtrip', 'ABCD', ['AD', 'BC', 'DA', 'CB', 'AB', 'CD']],
@@ -517,6 +559,7 @@ for (const [scenario, systems, pairs] of [
   for (const width of [800, 1440]) {
     test(`keeps ${scenario} Landscape relationships legible at ${width}px`, async () => {
       const models = {};
+      const externalId = pairs === densePairs ? 'F' : systems.at(-1);
       const elements = [...systems].map((id) => {
         models[id] = { id, kind: 'c4system', name: 'System ' + id };
         if (scenario === 'person') {
@@ -527,7 +570,7 @@ for (const [scenario, systems, pairs] of [
           if (id === 'A') models[id] = { id, kind: 'c4person', name: 'Buyer' };
           else models[id].c4Description = 'Orders and billing';
         }
-        return { id, modelId: id, c4External: id === systems.at(-1) };
+        return { id, modelId: id, c4External: id === externalId };
       });
       const expected = pairs.map(([from, to], index) => ({
         from: models[from].name,
@@ -569,6 +612,14 @@ for (const [scenario, systems, pairs] of [
         });
       }
       assert.deepEqual(svg.arrows, arrows);
+      assert.deepEqual(
+        svg.participants.map(({ name }) => name).sort(),
+        [...systems].map((id) => models[id].name).sort(),
+      );
+      if (pairs === densePairs) {
+        const external = svg.participants.find(({ name }) => name === models[externalId].name);
+        assert.notEqual(external.fill, svg.participants.find(({ name }) => name === models.A.name).fill);
+      }
       if (scenario === 'crossing') {
         const [a, b, c, d] = svg.participants.map(({ bounds }) => bounds);
         assert.ok(a.right < b.left && c.right < d.left);

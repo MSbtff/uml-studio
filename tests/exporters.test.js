@@ -90,6 +90,34 @@ const relation = (id, kind, from, to, extra) => ({
   assert.doesNotMatch(exportMermaid({ ...diagram, type: 'c4context' }, {}), /UpdateLayoutConfig/);
 }
 
+{
+  const diagram = {
+    type: 'c4landscape',
+    elements: [...'ABEDCF'].map(id => element(id, 'c4system', id, { c4External: id === 'F' })),
+    relations: ['AD', 'BC', 'AC', 'DB', 'AF', 'CA', 'EB', 'FA', 'DE', 'EF']
+      .map(pair => relation(pair, 'c4relationship', pair[0], pair[1])),
+  };
+  const original = structuredClone(diagram);
+  const source = exportMermaid(diagram, {});
+  const ids = [...source.matchAll(/System(?:_Ext)?\(c4_(.),/g)].map(match => match[1]);
+  assert.deepEqual(ids.toSorted(), [...'ABCDEF']);
+  assert.match(source, /System_Ext\(c4_F, "F"/);
+  assert.match(source, /UpdateLayoutConfig\(\$c4ShapeInRow="2"\)/);
+  for (const { from, to } of diagram.relations) {
+    const a = ids.indexOf(from);
+    const b = ids.indexOf(to);
+    const rows = Math.abs(Math.floor(a / 2) - Math.floor(b / 2));
+    if (a % 2 === b % 2) assert.equal(rows, 1);
+    if (diagram.relations.some(r => r.from === to && r.to === from)) {
+      assert.notEqual(a % 2, b % 2);
+      assert.ok(rows > 0);
+    }
+    assert.ok(source.includes(`Rel(c4_${from}, c4_${to}, "", "")`));
+  }
+  assert.equal(exportMermaid(diagram, {}), source);
+  assert.deepEqual(diagram, original);
+}
+
 assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements: [], relations: [] }, {}),
   'C4Context\n  title Commerce ＃1\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
 
