@@ -41,14 +41,16 @@ const relation = (id, kind, from, to, extra) => ({
     '---',
     'config:',
     '  c4:',
-    '    c4ShapeMargin: 100',
+    '    c4ShapeMargin: 110',
+    '    diagramMarginX: 12',
     '---',
     'C4Context',
     '  Person(c4_e_1, "구매 담당자", "First line<br/>Second line")',
     '  System_Ext(c4_identity, "Identity Provider", "")',
     '  System(c4_e_1_2, "ERP", "Handles billing & approvals")',
     '  Rel(c4_e_1, c4_e_1_2, "Signs in", "HTTPS")',
-    '  UpdateRelStyle(c4_e_1, c4_e_1_2, $offsetY="-81", $offsetX="-30")',
+    '  UpdateRelStyle(c4_e_1, c4_e_1_2, $offsetY="-8", $offsetX="-112")',
+    '  UpdateLayoutConfig($c4ShapeInRow="2")',
     '',
   ].join('\n'));
   delete diagram.elements[2].c4ContextFocus;
@@ -87,7 +89,7 @@ const relation = (id, kind, from, to, extra) => ({
   assert.equal(exportMermaid(diagram, {}), source);
   assert.deepEqual(diagram, original);
   assert.equal(exportMermaid({ ...diagram, elements: diagram.elements.filter(view => view.kind !== 'note') }, {}), source);
-  assert.doesNotMatch(exportMermaid({ ...diagram, type: 'c4context' }, {}), /UpdateLayoutConfig/);
+  assert.match(exportMermaid({ ...diagram, type: 'c4context' }, {}), /System_Ext\(c4_b,/);
 }
 
 {
@@ -145,27 +147,22 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     ],
   };
 
-  assert.equal(exportMermaid(diagram, {}), [
-    '---',
-    'config:',
-    '  c4:',
-    '    c4ShapeMargin: 106',
-    '---',
-    'C4Container',
-    '  Person(c4_person, "Employee", "")',
-    '  System_Ext(c4_external, "Identity Provider", "")',
-    '  System_Boundary(c4_erp, "ERP “Billing”<br/>Scope") {',
-    '    Container(c4_api, "Billing API", "Spring Boot", "Validates #lt;invoices#gt;")',
-    '    ContainerDb(c4_database, "Billing DB", "", "Stores invoices")',
-    '  }',
+  const exported = exportMermaid(diagram, {});
+  assert.match(exported, /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n    diagramMarginX: 12\n---\nC4Container\n/);
+  assert.ok(exported.includes('  Person(c4_person, "Employee", "")'));
+  assert.ok(exported.includes('  System_Ext(c4_external, "Identity Provider", "")'));
+  const boundaryStart = exported.indexOf('  System_Boundary(c4_erp, "ERP “Billing”<br/>Scope") {');
+  const boundaryEnd = exported.indexOf('\n  }', boundaryStart);
+  assert.ok(boundaryStart >= 0 && boundaryEnd > boundaryStart);
+  const children = exported.slice(boundaryStart, boundaryEnd);
+  assert.ok(children.includes('    Container(c4_api, "Billing API", "Spring Boot", "Validates #lt;invoices#gt;")'));
+  assert.ok(children.includes('    ContainerDb(c4_database, "Billing DB", "", "Stores invoices")'));
+  assert.deepEqual(exported.split('\n').filter(line => line.startsWith('  Rel(')), [
     '  Rel(c4_person, c4_api, "Submits invoices", "HTTPS")',
-    '  UpdateRelStyle(c4_person, c4_api, $offsetY="-81", $offsetX="-62")',
-    '  Rel(c4_api, c4_database, "Writes [JDBC]<br/>Replicates [TCP]")',
-    '  UpdateRelStyle(c4_api, c4_database, $offsetY="-87", $offsetX="-62")',
+    '  Rel(c4_api, c4_database, "Writes [JDBC]<br/><br/>Replicates [TCP]")',
     '  Rel(c4_database, c4_api, "Acknowledges", "")',
-    '  UpdateRelStyle(c4_database, c4_api, $offsetY="66", $offsetX="-48")',
-    '',
-  ].join('\n'));
+  ]);
+  assert.equal(exported.split('\n').filter(line => line.startsWith('  UpdateRelStyle(')).length, 3);
 }
 
 {

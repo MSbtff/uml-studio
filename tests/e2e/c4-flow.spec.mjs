@@ -413,7 +413,9 @@ test('C4 Mermaid downloads preserve context and container semantics', async ({ s
 
   const context = await downloadFromToolbar(page, 'exportmermaid');
   expect(context.filename).toMatch(/\.mmd$/);
-  expect(context.text).toMatch(/^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n---\nC4Context\n/);
+  expect(context.text).toMatch(
+    /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n    diagramMarginX: 12\n---\nC4Context\n/,
+  );
   expect(context.text).toMatch(/Person\(c4_\w+, "구매 담당자", "Approves invoices"\)/);
   expect(context.text).toMatch(
     /System\(c4_\w+, "ERP “Billing”", "Invoice & approval platform<br\/>Regional billing"\)/,
@@ -449,7 +451,9 @@ test('C4 Mermaid downloads preserve context and container semantics', async ({ s
 
   const containers = await downloadFromToolbar(page, 'exportmermaid');
   expect(containers.filename).toMatch(/\.mmd$/);
-  expect(containers.text).toMatch(/^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n---\nC4Container\n/);
+  expect(containers.text).toMatch(
+    /^---\nconfig:\n  c4:\n    c4ShapeMargin: \d+\n    diagramMarginX: 12\n---\nC4Container\n/,
+  );
   const sections = /\nC4Container\n([\s\S]*?)  System_Boundary\(([\s\S]*?)\n  }\n([\s\S]*)$/.exec(containers.text);
   expect(sections).not.toBeNull();
   const [, external, boundary, relationships] = sections;
