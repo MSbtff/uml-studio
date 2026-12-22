@@ -39,13 +39,13 @@ async function renderExport(name, diagram, models, width = 1440) {
       { name, source },
     );
     await writeFile(new URL(`${name}.svg`, artifactDirectory), markup);
-    return await page.locator('main svg').evaluate(inspectSvg, diagram.type === 'c4landscape');
+    return await page.locator('main svg').evaluate(inspectSvg, diagram.type);
   } finally {
     await page.close();
   }
 }
 
-function inspectSvg(svg, checkPaths) {
+function inspectSvg(svg, sourceType) {
   const text = (element) => {
     const rows = element?.querySelectorAll('.row');
     return rows?.length ? [...rows].map((row) => row.textContent).join(' ') : (element?.textContent.trim() ?? '');
@@ -129,18 +129,21 @@ function inspectSvg(svg, checkPaths) {
   const pathCollisions = [];
   const shapeCollisions = [];
   const sharedPaths = [];
-  if (checkPaths) {
-    const outlines = participantLabels.map((name) =>
-      [
-        ...name
-          .closest('.label')
-          .parentElement.querySelectorAll(':scope > .label-container, :scope > .label-container *'),
-      ]
-        .filter((shape) => shape instanceof SVGGeometryElement)
-        .map((shape) => ({ shape, inverse: shape.getScreenCTM().inverse() })),
-    );
+  const checkRouting = sourceType === 'c4landscape';
+  if (checkRouting || sourceType === 'c4dynamic') {
+    const outlines = checkRouting
+      ? participantLabels.map((name) =>
+          [
+            ...name
+              .closest('.label')
+              .parentElement.querySelectorAll(':scope > .label-container, :scope > .label-container *'),
+          ]
+            .filter((shape) => shape instanceof SVGGeometryElement)
+            .map((shape) => ({ shape, inverse: shape.getScreenCTM().inverse() })),
+        )
+      : [];
     if (outlines.some((parts) => !parts.length)) throw new Error('Missing Landscape participant outline');
-    const inversePaths = arrowElements.map((arrow) => arrow.getScreenCTM().inverse());
+    const inversePaths = checkRouting ? arrowElements.map((arrow) => arrow.getScreenCTM().inverse()) : [];
     for (const [index, arrow] of arrowElements.entries()) {
       const matrix = arrow.getScreenCTM();
       const length = arrow.getTotalLength();
@@ -149,15 +152,15 @@ function inspectSvg(svg, checkPaths) {
         nearestShape(arrow.getPointAtLength(d).matrixTransform(matrix), participants),
       );
       const others = outlines.filter((_, i) => !ends.includes(participants[i])).flat();
-      const runs = new Array(index).fill(0);
-      const longest = new Array(index).fill(0);
+      const runs = new Array(checkRouting ? index : 0).fill(0);
+      const longest = new Array(runs.length).fill(0);
       let crossesShape = false;
       for (let step = 0; step <= steps; step++) {
         const point = arrow.getPointAtLength((step * length) / steps).matrixTransform(matrix);
         if (others.some(({ shape, inverse }) => shape.isPointInFill(point.matrixTransform(inverse)))) {
           crossesShape = true;
         }
-        for (let i = 0; i < index; i++) {
+        for (let i = 0; i < runs.length; i++) {
           runs[i] = arrowElements[i].isPointInStroke(point.matrixTransform(inversePaths[i]))
             ? runs[i] + length / steps
             : 0;
@@ -651,38 +654,78 @@ test('renders an empty Dynamic scenario with its title and no participants or ar
   assert.deepEqual(svg.arrows, []);
 });
 
-test('renders numbered Dynamic arrows and their protocols for repeated and reverse interactions', async () => {
-  const models = {
-    buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
-    api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'TypeScript' },
-    db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database', c4Technology: 'PostgreSQL' },
-  };
-  const elements = Object.keys(models).map((id) => ({ id, modelId: id }));
-  const steps = [
-    ['buyer', 'api', 'Submit order', 'HTTPS'],
-    ['api', 'db', 'Read orders', 'SQL/TLS'],
-    ['api', 'buyer', 'Return receipt', 'HTTP/2'],
-    ['buyer', 'api', 'Retry order', 'gRPC'],
-    ['db', 'api', 'Return rows', 'TCP'],
-    ['buyer', 'api', 'Replay request', 'AMQP'],
-  ];
-  const relations = steps.map(([from, to, name, protocol], index) => {
-    const id = `step_${index + 1}`;
-    models[id] = { id, kind: 'c4interaction', name, c4Technology: protocol };
-    return { id, modelId: id, from, to };
-  });
-  const svg = await renderExport('checkout', { type: 'c4dynamic', name: 'Checkout', elements, relations }, models);
-  assert.ok(svg.labels.includes('Checkout'));
-  assert.deepEqual(
-    svg.arrows,
-    steps.map(([from, to, name, protocol], index) => ({
-      from: models[from].name,
-      to: models[to].name,
-      label: `${index + 1}: ${name}`,
-      protocol: `[${protocol}]`,
-    })),
-  );
-});
+for (const width of [800, 1440]) {
+  for (const name of ['checkout', 'long-checkout', 'retry-loop', 'wide-checkout']) {
+    test(`renders numbered Dynamic arrows without collisions for ${name} at ${width}px`, async () => {
+      const models = {
+        buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+        api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'TypeScript' },
+        db: {
+          id: 'db',
+          kind: 'c4container',
+          name: 'Orders DB',
+          c4ContainerType: 'database',
+          c4Technology: 'PostgreSQL',
+        },
+      };
+      const steps = [
+        ['buyer', 'api', 'Submit order', 'HTTPS'],
+        ['api', 'db', 'Read orders', 'SQL/TLS'],
+        ['api', 'buyer', 'Return receipt', 'HTTP/2'],
+        ['buyer', 'api', 'Retry order', 'gRPC'],
+        ['db', 'api', 'Return rows', 'TCP'],
+        ['buyer', 'api', 'Replay request', 'AMQP'],
+      ];
+      const examples = {
+        checkout: steps,
+        'long-checkout': steps.map(([from, to, , protocol], index) => [
+          from,
+          to,
+          index % 2 ? responseLabel : requestLabel,
+          protocol,
+        ]),
+        'retry-loop': Array.from({ length: 10 }, (_, index) => [
+          index % 2 ? 'api' : 'buyer',
+          index % 2 ? 'buyer' : 'api',
+          index % 2 ? responseLabel : requestLabel,
+          index ? 'gRPC' : '',
+        ]),
+        'wide-checkout': steps.map(([from, to, label, protocol], index) => [
+          from,
+          to,
+          index === 0 ? requestLabel.repeat(3) : label,
+          protocol,
+        ]),
+      };
+      const selected = examples[name];
+      const participantIds = new Set(selected.flatMap(([from, to]) => [from, to]));
+      const elements = [...participantIds].map((id) => ({ id, modelId: id }));
+      const relations = selected.map(([from, to, name, protocol], index) => {
+        const id = `step_${index + 1}`;
+        models[id] = { id, kind: 'c4interaction', name, c4Technology: protocol };
+        return { id, modelId: id, from, to };
+      });
+      const svg = await renderExport(
+        `${name}-${width}`,
+        { type: 'c4dynamic', name: 'Checkout', elements, relations },
+        models,
+        width,
+      );
+      assert.ok(svg.labels.includes('Checkout'));
+      assert.deepEqual(
+        svg.arrows,
+        selected.map(([from, to, name, protocol], index) => ({
+          from: models[from].name,
+          to: models[to].name,
+          label: `${index + 1}: ${name}`,
+          protocol: protocol ? `[${protocol}]` : '',
+        })),
+      );
+      const count = selected.length + selected.filter(([, , , protocol]) => protocol).length;
+      assertClearRelationshipText(svg, count);
+    });
+  }
+}
 
 test('renders Deployment instances within their nested nodes', async () => {
   const models = {
