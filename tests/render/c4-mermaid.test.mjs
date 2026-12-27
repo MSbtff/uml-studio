@@ -130,7 +130,7 @@ function inspectSvg(svg, sourceType) {
   const shapeCollisions = [];
   const sharedPaths = [];
   const checkRouting = sourceType === 'c4landscape';
-  if (checkRouting || sourceType === 'c4dynamic') {
+  if (checkRouting || ['c4context', 'c4container', 'c4dynamic'].includes(sourceType)) {
     const outlines = checkRouting
       ? participantLabels.map((name) =>
           [
@@ -255,62 +255,7 @@ function assertClearBoundaryRelationships(svg) {
 const requestLabel = '신규 주문 처리에서 결제 승인과 배송 상태 변경 이력까지 확인하고 결과를 기록합니다';
 const responseLabel = '주문 처리 결과와 환불 승인 상태 변경 내역을 검증한 뒤 다시 알려줍니다';
 
-test('renders L1 relationships with their arrow directions and protocols', async () => {
-  const models = {
-    buyer: { id: 'buyer', kind: 'c4person', name: '구매 담당자' },
-    identity: { id: 'identity', kind: 'c4system', name: 'Identity Provider' },
-    orders: { id: 'orders', kind: 'c4system', name: 'Orders', c4Description: '주문 처리\nRegional fulfillment' },
-    submit: { id: 'submit', kind: 'c4relationship', name: 'Checks out', c4Technology: 'HTTPS' },
-    authenticate: { id: 'authenticate', kind: 'c4relationship', name: 'Issues token', c4Technology: 'OIDC' },
-  };
-  const elements = [
-    { id: 'buyer', modelId: 'buyer' },
-    { id: 'orders', modelId: 'orders', c4ContextFocus: true },
-    { id: 'identity', modelId: 'identity' },
-  ];
-  const relations = [
-    { id: 'submit', modelId: 'submit', from: 'buyer', to: 'orders' },
-    { id: 'authenticate', modelId: 'authenticate', from: 'identity', to: 'orders' },
-  ];
-
-  const svg = await renderExport('l1-context', { type: 'c4context', elements, relations }, models);
-  assert.equal(svg.diagramType, 'c4');
-  assert.ok(svg.labels.includes('주문 처리 Regional fulfillment'));
-  assert.deepEqual(svg.arrows, [
-    { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
-    { from: 'Identity Provider', to: 'Orders', label: 'Issues token', protocol: '[OIDC]' },
-  ]);
-  assertClearRelationshipText(svg, 4);
-
-  models.authenticate.name = requestLabel;
-  models.callback = { id: 'callback', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
-  relations.push({ id: 'callback', modelId: 'callback', from: 'orders', to: 'identity' });
-  const bidirectional = await renderExport('l1-bidirectional', { type: 'c4context', elements, relations }, models);
-  assert.deepEqual(bidirectional.arrows, [
-    { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
-    { from: 'Identity Provider', to: 'Orders', label: requestLabel, protocol: '[OIDC]' },
-    { from: 'Orders', to: 'Identity Provider', label: responseLabel, protocol: '[AMQP]' },
-  ]);
-  assertClearRelationshipText(bidirectional, 6);
-});
-
-test('renders L2 application and database inside their system boundary', async () => {
-  const models = {
-    orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
-    buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
-    api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'TypeScript' },
-    db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database', c4Technology: 'PostgreSQL' },
-    write: { id: 'write', kind: 'c4relationship', name: 'Writes orders', c4Technology: 'SQL/TLS' },
-  };
-  const elements = [
-    { id: 'buyer', modelId: 'buyer' },
-    { id: 'system-boundary', modelId: 'orders', c4Boundary: true },
-    { id: 'api', modelId: 'api', parentId: 'system-boundary' },
-    { id: 'db', modelId: 'db', parentId: 'system-boundary' },
-  ];
-  const relations = [{ id: 'write', modelId: 'write', from: 'api', to: 'db' }];
-
-  const svg = await renderExport('l2-container', { type: 'c4container', elements, relations }, models);
+function assertContainerScope(svg, textCount) {
   const boundary = findBounds(svg.nodes, 'Orders');
   assert.ok(svg.labels.includes('[SYSTEM]'));
   for (const name of ['Orders API', 'Orders DB']) {
@@ -319,39 +264,110 @@ test('renders L2 application and database inside their system boundary', async (
   assert.equal(svg.participants.find(({ name }) => name === 'Orders API').outline, 'rect');
   assert.equal(svg.participants.find(({ name }) => name === 'Orders DB').outline, 'path');
   assert.ok(separated(findBounds(svg.participants, 'Buyer'), boundary), 'Buyer must render outside Orders');
-  assert.deepEqual(svg.arrows, [
-    { from: 'Orders API', to: 'Orders DB', label: 'Writes orders', protocol: '[SQL/TLS]' },
-  ]);
-  assertClearRelationshipText(svg, 2);
+  assertClearRelationshipText(svg, textCount);
+  for (const label of svg.relationshipTextBounds) {
+    assert.ok(inside(label, boundary) || separated(label, boundary), 'Relationship text must clear the system outline');
+  }
+}
 
-  const narrow = await renderExport('l2-narrow', { type: 'c4container', elements, relations }, models, 800);
-  assert.deepEqual(narrow.arrows, svg.arrows);
-  assertClearRelationshipText(narrow, 2);
+for (const width of [800, 1440]) {
+  test(`renders L1 relationships with clear labels and correct directions at ${width}px`, async () => {
+    const models = {
+      buyer: { id: 'buyer', kind: 'c4person', name: '구매 담당자' },
+      identity: { id: 'identity', kind: 'c4system', name: 'Identity Provider' },
+      orders: { id: 'orders', kind: 'c4system', name: 'Orders', c4Description: '주문 처리\nRegional fulfillment' },
+      submit: { id: 'submit', kind: 'c4relationship', name: 'Checks out', c4Technology: 'HTTPS' },
+      authenticate: { id: 'authenticate', kind: 'c4relationship', name: 'Issues token', c4Technology: 'OIDC' },
+    };
+    const elements = [
+      { id: 'buyer', modelId: 'buyer' },
+      { id: 'orders', modelId: 'orders', c4ContextFocus: true },
+      { id: 'identity', modelId: 'identity' },
+    ];
+    const relations = [
+      { id: 'submit', modelId: 'submit', from: 'buyer', to: 'orders' },
+      { id: 'authenticate', modelId: 'authenticate', from: 'identity', to: 'orders' },
+    ];
 
-  const customerLabel = '고객이 주문 승인 결과와 처리 상태 변경 내역을 확인합니다';
-  models.write.name = requestLabel;
-  models.receipt = { id: 'receipt', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
-  models.submit = { id: 'submit', kind: 'c4relationship', name: customerLabel, c4Technology: 'HTTPS' };
-  const bidirectional = await renderExport(
-    'l2-bidirectional',
-    {
-      type: 'c4container',
-      elements,
-      relations: [
-        ...relations,
-        { id: 'receipt', modelId: 'receipt', from: 'db', to: 'api' },
-        { id: 'submit', modelId: 'submit', from: 'buyer', to: 'api' },
-      ],
-    },
-    models,
-  );
-  assert.deepEqual(bidirectional.arrows, [
-    { from: 'Orders API', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
-    { from: 'Orders DB', to: 'Orders API', label: responseLabel, protocol: '[AMQP]' },
-    { from: 'Buyer', to: 'Orders API', label: customerLabel, protocol: '[HTTPS]' },
-  ]);
-  assertClearRelationshipText(bidirectional, 6);
-});
+    const svg = await renderExport(`l1-context-${width}`, { type: 'c4context', elements, relations }, models, width);
+    assert.equal(svg.diagramType, 'c4');
+    assert.ok(svg.labels.includes('주문 처리 Regional fulfillment'));
+    assert.deepEqual(svg.arrows, [
+      { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
+      { from: 'Identity Provider', to: 'Orders', label: 'Issues token', protocol: '[OIDC]' },
+    ]);
+    assertClearRelationshipText(svg, 4);
+
+    models.authenticate.name = requestLabel;
+    models.callback = { id: 'callback', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+    relations.push({ id: 'callback', modelId: 'callback', from: 'orders', to: 'identity' });
+    const bidirectional = await renderExport(
+      `l1-bidirectional-${width}`,
+      { type: 'c4context', elements, relations },
+      models,
+      width,
+    );
+    assert.deepEqual(bidirectional.arrows, [
+      { from: '구매 담당자', to: 'Orders', label: 'Checks out', protocol: '[HTTPS]' },
+      { from: 'Identity Provider', to: 'Orders', label: requestLabel, protocol: '[OIDC]' },
+      { from: 'Orders', to: 'Identity Provider', label: responseLabel, protocol: '[AMQP]' },
+    ]);
+    assertClearRelationshipText(bidirectional, 6);
+  });
+
+  test(`renders L2 relationship labels clear of arrows and containers at ${width}px`, async () => {
+    const models = {
+      orders: { id: 'orders', kind: 'c4system', name: 'Orders' },
+      buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+      api: { id: 'api', kind: 'c4container', name: 'Orders API', c4Technology: 'TypeScript' },
+      db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database', c4Technology: 'PostgreSQL' },
+      write: { id: 'write', kind: 'c4relationship', name: 'Writes orders', c4Technology: 'SQL/TLS' },
+    };
+    const elements = [
+      { id: 'buyer', modelId: 'buyer' },
+      { id: 'system-boundary', modelId: 'orders', c4Boundary: true },
+      { id: 'api', modelId: 'api', parentId: 'system-boundary' },
+      { id: 'db', modelId: 'db', parentId: 'system-boundary' },
+    ];
+    const relations = [{ id: 'write', modelId: 'write', from: 'api', to: 'db' }];
+
+    const svg = await renderExport(
+      `l2-container-${width}`,
+      { type: 'c4container', elements, relations },
+      models,
+      width,
+    );
+    assertContainerScope(svg, 2);
+    assert.deepEqual(svg.arrows, [
+      { from: 'Orders API', to: 'Orders DB', label: 'Writes orders', protocol: '[SQL/TLS]' },
+    ]);
+
+    const customerLabel = '고객이 주문 승인 결과와 처리 상태 변경 내역을 확인합니다';
+    models.write.name = requestLabel;
+    models.receipt = { id: 'receipt', kind: 'c4relationship', name: responseLabel, c4Technology: 'AMQP' };
+    models.submit = { id: 'submit', kind: 'c4relationship', name: customerLabel, c4Technology: 'HTTPS' };
+    const bidirectional = await renderExport(
+      `l2-bidirectional-${width}`,
+      {
+        type: 'c4container',
+        elements,
+        relations: [
+          ...relations,
+          { id: 'receipt', modelId: 'receipt', from: 'db', to: 'api' },
+          { id: 'submit', modelId: 'submit', from: 'buyer', to: 'api' },
+        ],
+      },
+      models,
+      width,
+    );
+    assert.deepEqual(bidirectional.arrows, [
+      { from: 'Orders API', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
+      { from: 'Orders DB', to: 'Orders API', label: responseLabel, protocol: '[AMQP]' },
+      { from: 'Buyer', to: 'Orders API', label: customerLabel, protocol: '[HTTPS]' },
+    ]);
+    assertContainerScope(bidirectional, 6);
+  });
+}
 
 test('renders L3 components inside their container boundary and a sibling container outside it', async () => {
   const models = {
