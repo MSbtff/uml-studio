@@ -1549,16 +1549,33 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     return { margin, columns, offsets, order };
   }
 
-  type DeploymentItem = { id: string; height: number } | { heading: number; children: DeploymentItem[] };
+  type DeploymentItem = { statement: string } & (
+    { id: string; height: number } | { heading: number; children: DeploymentItem[] }
+  );
   type DeploymentBox = { left: number; top: number; right: number; bottom: number };
   type DeploymentLabel = { pair: string; halfWidth: number; reverse: boolean; lineCount: number };
 
-  function deploymentLabelLayout(items: DeploymentItem[], edges: C4LayoutEdge[], labels: DeploymentLabel[]) {
+  type DeploymentPoint = { x: number; y: number };
+  type DeploymentPath = C4LayoutEdge & { start: DeploymentPoint; end: DeploymentPoint; curved: boolean };
+
+  function deploymentPathX({ start, end, curved }: DeploymentPath, t: number) {
+    return start.x + (end.x - start.x) * (curved ? t * (1 + t) / 2 : t);
+  }
+
+  function deploymentPathRange(path: DeploymentPath, top: number, bottom: number) {
+    const { start, end } = path;
+    if (top > Math.max(start.y, end.y) || bottom < Math.min(start.y, end.y)) return;
+    const dy = end.y - start.y;
+    const first = dy ? Math.max(0, Math.min(1, (top - start.y) / dy)) : 0;
+    const last = dy ? Math.max(0, Math.min(1, (bottom - start.y) / dy)) : 1;
+    const x1 = deploymentPathX(path, first);
+    const x2 = deploymentPathX(path, last);
+    return { left: Math.min(x1, x2), right: Math.max(x1, x2) };
+  }
+
+  function deploymentGeometry(items: DeploymentItem[], edges: C4LayoutEdge[], margin: number) {
     const marginX = 50;
     const marginY = 10;
-    const clearance = 24;
-    const maxWidth = labels.reduce((width, label) => Math.max(width, 2 * label.halfWidth), 0);
-    const margin = Math.max(120, Math.ceil(maxWidth / 3) + clearance);
     const shapes = new Map<string, DeploymentBox>();
     const obstacles: DeploymentBox[] = [];
 
@@ -1615,14 +1632,100 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const scale = Math.min((from.right - a.x) / Math.abs(dx), (from.bottom - a.y) / Math.abs(dy));
       return { x: a.x + dx * scale, y: a.y + dy * scale };
     }
-    const paths = new Map(edges.map(({ from, to }, index) => {
+    const paths = edges.map(({ from, to }, index): DeploymentPath => {
       const source = shapes.get(from)!;
       const target = shapes.get(to)!;
-      return [`${from}, ${to}`, { start: endpoint(source, target), end: endpoint(target, source), curved: index > 0 }];
-    }));
+      return { from, to, start: endpoint(source, target), end: endpoint(target, source), curved: index > 0 };
+    });
+    return { drawingWidth, drawingHeight, shapes, obstacles, paths };
+  }
+
+  function scoreDeploymentGeometry({ paths, shapes }: ReturnType<typeof deploymentGeometry>) {
+    let penetrations = 0;
+    let shared = 0;
+    const shapeClearance = 6;
+    const strokeClearance = 1;
+    for (const [index, path] of paths.entries()) {
+      for (const [id, box] of shapes) {
+        if (id === path.from || id === path.to) continue;
+        const range = deploymentPathRange(path, box.top - shapeClearance, box.bottom + shapeClearance);
+        if (range && range.left < box.right + shapeClearance && range.right > box.left - shapeClearance) penetrations++;
+      }
+      const { start, end } = path;
+      const length = Math.hypot(end.x - start.x, end.y - start.y);
+      const steps = Math.min(96, Math.max(2, Math.ceil(length / 8)));
+      for (let other = 0; other < index; other++) {
+        const previous = paths[other];
+        const range = deploymentPathRange(previous, Math.min(start.y, end.y) - strokeClearance, Math.max(start.y, end.y) + strokeClearance);
+        if (!range || range.left > Math.max(start.x, end.x) + strokeClearance ||
+          range.right < Math.min(start.x, end.x) - strokeClearance) continue;
+        let run = 0;
+        let longest = 0;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = deploymentPathX(path, t);
+          const y = start.y + (end.y - start.y) * t;
+          const band = deploymentPathRange(previous, y - strokeClearance, y + strokeClearance);
+          run = band && x >= band.left - strokeClearance && x <= band.right + strokeClearance ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+        if (longest > 1) shared += Math.max(0, (longest - 1) * length / steps - 12);
+      }
+    }
+    return { penetrations, shared };
+  }
+
+  function arrangeDeployment(items: DeploymentItem[], edges: C4LayoutEdge[], margin: number) {
+    let geometry = deploymentGeometry(items, edges, margin);
+    const comparisons = edges.length * (edges.length + geometry.shapes.size);
+    let attempts = Math.min(64, Math.floor(60000 / comparisons));
+    if (!attempts) return geometry;
+
+    let score = scoreDeploymentGeometry(geometry);
+    if (!score.penetrations && !score.shared) return geometry;
+    const groups: DeploymentItem[][] = [];
+    function collect(items: DeploymentItem[]) {
+      if (items.length > 1) groups.push(items);
+      for (const item of items) if ('children' in item) collect(item.children);
+    }
+    collect(items);
+
+    for (let pass = 0; pass < 2; pass++) {
+      let changed = false;
+      for (const siblings of groups) {
+        for (let i = 0; i < siblings.length - 1; i++) {
+          for (let j = i + 1; j < siblings.length; j++) {
+            if (('id' in siblings[i]) !== ('id' in siblings[j])) continue;
+            if (!attempts || (!score.penetrations && !score.shared)) return geometry;
+            attempts--;
+            [siblings[i], siblings[j]] = [siblings[j], siblings[i]];
+            const candidate = deploymentGeometry(items, edges, margin);
+            const next = scoreDeploymentGeometry(candidate);
+            if (next.penetrations < score.penetrations ||
+              (next.penetrations === score.penetrations && next.shared < score.shared)) {
+              geometry = candidate;
+              score = next;
+              changed = true;
+            } else {
+              [siblings[i], siblings[j]] = [siblings[j], siblings[i]];
+            }
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    return geometry;
+  }
+
+  function deploymentLabelLayout(items: DeploymentItem[], edges: C4LayoutEdge[], labels: DeploymentLabel[]) {
+    const clearance = 24;
+    const maxWidth = labels.reduce((width, label) => Math.max(width, 2 * label.halfWidth), 0);
+    const margin = Math.max(120, Math.ceil(maxWidth / 3) + clearance);
+    const { drawingWidth, drawingHeight, paths, obstacles } = arrangeDeployment(items, edges, margin);
+    const pathsByPair = new Map(paths.map(path => [`${path.from}, ${path.to}`, path]));
     const offsets = new Map<string, { x: number; y: number }>();
     for (const label of labels) {
-      const path = paths.get(label.pair)!;
+      const path = pathsByPair.get(label.pair)!;
       const midX = (path.start.x + path.end.x) / 2;
       const midY = (path.start.y + path.end.y) / 2;
       const width = 2 * label.halfWidth;
@@ -1643,15 +1746,9 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         for (const box of obstacles) {
           if (box.bottom + clearance >= y && box.top - clearance <= bottom) occupied.push([box.left, box.right]);
         }
-        for (const { start, end, curved } of paths.values()) {
-          const dy = end.y - start.y;
-          if (Math.max(start.y, end.y) + clearance < y || Math.min(start.y, end.y) - clearance > bottom) continue;
-          const first = dy ? Math.max(0, Math.min(1, (y - clearance - start.y) / dy)) : 0;
-          const last = dy ? Math.max(0, Math.min(1, (bottom + clearance - start.y) / dy)) : 1;
-          const xAt = (t: number) => start.x + (end.x - start.x) * (curved ? t * (1 + t) / 2 : t);
-          const x1 = xAt(first);
-          const x2 = xAt(last);
-          occupied.push([Math.min(x1, x2), Math.max(x1, x2)]);
+        for (const path of paths) {
+          const range = deploymentPathRange(path, y - clearance, bottom + clearance);
+          if (range) occupied.push([range.left, range.right]);
         }
 
         occupied.sort((a, b) => a[0] - b[0]);
@@ -1666,7 +1763,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
           left = Math.max(left, max + clearance);
         }
       }
-      if (!best) return;
+      if (!best) continue;
       obstacles.push({ left: best.x, top: best.y, right: best.x + width, bottom: best.y + height });
       offsets.set(label.pair, { x: Math.round(best.x - midX), y: Math.round(best.y + 12 - midY) });
     }
@@ -1727,7 +1824,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       if (layout.participants) {
         arrangement = c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 2, layout.scope)
           ?? c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 1, layout.scope);
-      } else if (layout.deployment && labels.length) {
+      } else if (layout.deployment) {
         arrangement = deploymentLabelLayout(layout.deployment, edges, labels);
       }
     }
@@ -1745,6 +1842,23 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         if (!scope.children.size) lines.push(`    ${C4_DEFAULT_LAYOUT}`);
         lines.push('  }');
       }
+    }
+    if (layout.deployment) {
+      function writeNodes(items: DeploymentItem[], depth: number) {
+        const indent = '  '.repeat(depth);
+        for (const item of items) {
+          if ('id' in item) {
+            lines.push(indent + item.statement);
+          } else {
+            lines.push(indent + item.statement + ' {');
+            if (item.children.length) writeNodes(item.children, depth + 1);
+            else lines.push(indent + '  ' + C4_DEFAULT_LAYOUT);
+            lines.push(indent + '}');
+          }
+        }
+      }
+      if (layout.deployment.length) writeNodes(layout.deployment, 1);
+      else lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     }
     if (arrangement) shapeMargin = arrangement.margin;
     if (shapeMargin) {
@@ -1776,27 +1890,23 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const environment = diagram.c4Environment === 'staging' ? 'Staging' : 'Production';
     const lines = ['C4Deployment', `  title Deployment - ${environment}`];
     const endpoints = new Map<string, string>();
-    function writeNode({ view, model }: typeof views[number], depth: number): DeploymentItem {
-      const indent = '  '.repeat(depth + 1);
+    function deploymentItem({ view, model }: typeof views[number]): DeploymentItem {
       const id = ids.get(view.id)!;
       if (model.kind === 'c4container') {
-        lines.push(indent + c4MermaidElement(model.c4ContainerType === 'database' ? 'ContainerDb' : 'Container', id, model));
+        const statement = c4MermaidElement(model.c4ContainerType === 'database' ? 'ContainerDb' : 'Container', id, model);
         endpoints.set(view.id, id);
-        return { id, height: c4MermaidParticipantHeight(model) };
+        return { id, statement, height: c4MermaidParticipantHeight(model) };
       }
-      lines.push(`${indent}${c4MermaidElement('Deployment_Node', id, model)} {`);
-      const children = grouped.get(view.id)?.map(item => writeNode(item, depth + 1)) ?? [];
-      if (!children.length) lines.push(indent + '  ' + C4_DEFAULT_LAYOUT);
-      lines.push(indent + '}');
+      const statement = c4MermaidElement('Deployment_Node', id, model);
+      const children = grouped.get(view.id)?.map(deploymentItem) ?? [];
       const lineCount = (value?: string) => value ? value.split(/\r\n?|\n/).length : 0;
       const technologies = lineCount(model.c4Technology);
       const descriptions = lineCount(model.c4Description);
       const heading = 8 + 18 * Math.max(1, lineCount(model.name))
         + (technologies ? 5 + 16 * technologies : 0) + (descriptions ? 20 + 14 * descriptions : 0);
-      return { heading, children };
+      return { statement, heading, children };
     }
-    const deployment = grouped.get(null)?.map(item => writeNode(item, 0)) ?? [];
-    if (lines.length === 2) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
+    const deployment = grouped.get(null)?.map(deploymentItem) ?? [];
     appendC4Relationships(lines, diagram.relations, models, endpoints, { deployment });
     return lines.join('\n') + '\n';
   }
