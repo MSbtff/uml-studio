@@ -1341,7 +1341,6 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
   type DeploymentPlacement = { root: number; depth: number };
   const C4_SHAPE_WIDTH = 216;
   const C4_NODE_GAP = 50;
-  const C4_COMPONENT_SIDE_LABEL_WIDTH = 480;
 
   function deploymentGap(from: string, to: string, placements?: ReadonlyMap<string, DeploymentPlacement>) {
     const source = placements?.get(from);
@@ -1566,7 +1565,6 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     layout: {
       participants?: ReadonlyMap<string, C4LayoutParticipant>;
       scope?: C4LayoutScope;
-      components?: ReadonlySet<string>;
       placements?: ReadonlyMap<string, DeploymentPlacement>;
     } = {},
   ) {
@@ -1585,7 +1583,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
 
     let shapeMargin = 0;
     let maxGroupSize = 1;
-    const { components, placements } = layout;
+    const { placements } = layout;
     const placed = new Set<string>();
     const entries = Array.from(relationships, ([pair, { from, to, labels }]) => {
       const [{ name, protocol }] = labels;
@@ -1603,18 +1601,15 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const extraHeight = (Math.max(labelLines.length, protocolLines.length) - 1) * 6;
       const reverse = placed.has(`${to}, ${from}`);
       placed.add(pair);
-      const crossComponent = components && components.has(from) !== components.has(to);
       const gap = deploymentGap(from, to, placements);
       const halfWidth = Math.ceil(width / 2);
-      if (crossComponent && components.size > 1 && width <= C4_COMPONENT_SIDE_LABEL_WIDTH) {
-        shapeMargin = Math.max(shapeMargin, 80 + extraHeight);
-      } else if (gap) {
+      if (gap) {
         shapeMargin = Math.max(shapeMargin, 120 + extraHeight, halfWidth - C4_SHAPE_WIDTH / 2 + 52);
       } else {
         shapeMargin = Math.max(shapeMargin, 100 + extraHeight, halfWidth + 18);
       }
       const hasProtocolLine = protocolLines.length > 0;
-      return { statement, style: { pair, from, to, hasProtocolLine, halfWidth, extraHeight, reverse, crossComponent, gap } };
+      return { statement, style: { pair, from, to, hasProtocolLine, halfWidth, extraHeight, reverse, gap } };
     });
 
     let arrangement;
@@ -1641,12 +1636,12 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }
     if (arrangement) shapeMargin = arrangement.margin;
     if (shapeMargin) {
-      lines.unshift(...c4MermaidLayoutConfig(shapeMargin, Boolean(components || arrangement)));
+      lines.unshift(...c4MermaidLayoutConfig(shapeMargin, Boolean(arrangement)));
     }
     for (const { statement, style } of entries) {
       lines.push(statement);
       if (!style) continue;
-      const { pair, halfWidth, extraHeight, reverse, crossComponent, gap } = style;
+      const { pair, halfWidth, extraHeight, reverse, gap } = style;
       if (arrangement) {
         const { x, y } = arrangement.offsets.get(pair)!;
         lines.push(`  UpdateRelStyle(${pair}, $offsetY="${y}", $offsetX="${x}")`);
@@ -1655,11 +1650,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       let x = -halfWidth;
       let above = 81;
       let below = 66;
-      if (crossComponent) {
-        if (halfWidth * 2 <= C4_COMPONENT_SIDE_LABEL_WIDTH) x = 35;
-        above = Math.ceil(shapeMargin / 2) + 40;
-        below = 110;
-      } else if (gap) {
+      if (gap) {
         const distance = Math.round((gap.width + gap.margins * shapeMargin) / 2);
         x += reverse ? distance : -distance;
         above = 106;
@@ -1723,8 +1714,6 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const lines = [isComponent ? 'C4Component' : isOverview ? 'C4Context' : 'C4Container'];
     const title = isLandscape && c4MermaidTitle(diagram.name);
     if (title) lines.push(`  title ${title}`);
-    const inside: string[] = [];
-    const linked: string[] = [];
     const components = isComponent ? new Set(views.filter(({ model }) => model.kind === 'c4component')
       .map(({ view }) => ids.get(view.id)!)) : undefined;
     const linkedComponents = new Set<string>();
@@ -1739,7 +1728,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       }
     }
     const endpoints = new Map<string, string>();
-    const participants = !isComponent ? new Map<string, C4LayoutParticipant>() : undefined;
+    const participants = new Map<string, C4LayoutParticipant>();
     const children = new Set<string>();
 
     for (const { view, model } of views) {
@@ -1747,12 +1736,8 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const id = ids.get(view.id)!;
       const statement = c4MermaidParticipant(id, model, c4Model.isExternalSystem(diagram.type, view, view === focus));
       endpoints.set(view.id, id);
-      if (participants) {
-        participants.set(id, { height: c4MermaidParticipantHeight(model), statement: `  ${statement}` });
-        if (boundary && view.parentId === boundary.view.id) children.add(id);
-      } else if (boundary && view.parentId === boundary.view.id) {
-        (linkedComponents.has(id) ? linked : inside).push(`    ${statement}`);
-      } else lines.push(`  ${statement}`);
+      participants.set(id, { height: c4MermaidParticipantHeight(model), statement: `  ${statement}` });
+      if (boundary && view.parentId === boundary.view.id) children.add(id);
     }
 
     let scope: C4LayoutScope | undefined;
@@ -1762,14 +1747,11 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
         isComponent ? model.c4Technology : undefined, model.c4Description].filter(Boolean).join('\n');
       const type = isComponent ? 'Container_Boundary' : 'System_Boundary';
       const statement = `  ${type}(${ids.get(boundary.view.id)}, "${c4MermaidText(label)}") {`;
-      if (participants) scope = { children, headingLines: label.split(/\r\n?|\n/).length, statement };
-      else {
-        if (!linked.length && !inside.length) inside.push(`    ${C4_DEFAULT_LAYOUT}`);
-        lines.push(statement, ...linked, ...inside, '  }');
-      }
+      const childOrder = [...children].sort((a, b) => Number(linkedComponents.has(b)) - Number(linkedComponents.has(a)));
+      scope = { children: new Set(childOrder), headingLines: label.split(/\r\n?|\n/).length, statement };
     }
 
-    appendC4Relationships(lines, diagram.relations, models, endpoints, { components, participants, scope });
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { participants, scope });
     if (!views.length) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
     return lines.join('\n') + '\n';
   }
