@@ -1338,18 +1338,7 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }));
   }
 
-  type DeploymentPlacement = { root: number; depth: number };
   const C4_SHAPE_WIDTH = 216;
-  const C4_NODE_GAP = 50;
-
-  function deploymentGap(from: string, to: string, placements?: ReadonlyMap<string, DeploymentPlacement>) {
-    const source = placements?.get(from);
-    const target = placements?.get(to);
-    if (!source || !target || source.root === target.root
-      || Math.floor(source.root / 2) !== Math.floor(target.root / 2)) return;
-    const right = source.root > target.root ? source : target;
-    return { width: C4_SHAPE_WIDTH + right.depth * C4_NODE_GAP, margins: source.depth + target.depth };
-  }
 
   const C4_COMPACT_PADDING = 12;
   const C4_LAYOUT_MARGIN = 110;
@@ -1560,12 +1549,136 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     return { margin, columns, offsets, order };
   }
 
+  type DeploymentItem = { id: string; height: number } | { heading: number; children: DeploymentItem[] };
+  type DeploymentBox = { left: number; top: number; right: number; bottom: number };
+  type DeploymentLabel = { pair: string; halfWidth: number; reverse: boolean; lineCount: number };
+
+  function deploymentLabelLayout(items: DeploymentItem[], edges: C4LayoutEdge[], labels: DeploymentLabel[]) {
+    const marginX = 50;
+    const marginY = 10;
+    const clearance = 24;
+    const maxWidth = labels.reduce((width, label) => Math.max(width, 2 * label.halfWidth), 0);
+    const margin = Math.max(120, Math.ceil(maxWidth / 3) + clearance);
+    const shapes = new Map<string, DeploymentBox>();
+    const obstacles: DeploymentBox[] = [];
+
+    function place(items: DeploymentItem[], left: number, top: number): DeploymentBox {
+      const box = { left, top, right: left, bottom: top };
+      let hasInstances = false;
+      for (const item of items) {
+        if (!('id' in item)) continue;
+        hasInstances = true;
+        const shape = {
+          left: left + margin,
+          right: left + margin + C4_SHAPE_WIDTH,
+          top: box.bottom + 2 * margin,
+          bottom: box.bottom + 2 * margin + item.height,
+        };
+        box.right = shape.right;
+        box.bottom = shape.bottom;
+        shapes.set(item.id, shape);
+        obstacles.push(shape);
+      }
+      if (hasInstances) {
+        box.right += margin;
+        box.bottom += margin;
+      }
+
+      let previous: DeploymentBox | undefined;
+      for (const item of items) {
+        if ('id' in item) continue;
+        const child = previous
+          ? place(item.children, previous.right === previous.left ? previous.left : previous.right + marginX, previous.top)
+          : place(item.children, left + marginX, box.bottom + marginY + item.heading);
+        obstacles.push(
+          { ...child, bottom: child.top + item.heading },
+          { ...child, right: child.left },
+          { ...child, left: child.right },
+          { ...child, top: child.bottom },
+        );
+        box.right = Math.max(box.right, child.right + margin);
+        box.bottom = Math.max(box.bottom, child.bottom + margin);
+        previous = previous ? undefined : child;
+      }
+      return box;
+    }
+
+    const sketch = place(items, 2 * marginX, 0);
+    const drawingWidth = sketch.right + margin + marginX;
+    const drawingHeight = sketch.bottom + margin;
+    const center = (box: DeploymentBox) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+    function endpoint(from: DeploymentBox, to: DeploymentBox) {
+      const a = center(from);
+      const b = center(to);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const scale = Math.min((from.right - a.x) / Math.abs(dx), (from.bottom - a.y) / Math.abs(dy));
+      return { x: a.x + dx * scale, y: a.y + dy * scale };
+    }
+    const paths = new Map(edges.map(({ from, to }, index) => {
+      const source = shapes.get(from)!;
+      const target = shapes.get(to)!;
+      return [`${from}, ${to}`, { start: endpoint(source, target), end: endpoint(target, source), curved: index > 0 }];
+    }));
+    const offsets = new Map<string, { x: number; y: number }>();
+    for (const label of labels) {
+      const path = paths.get(label.pair)!;
+      const midX = (path.start.x + path.end.x) / 2;
+      const midY = (path.start.y + path.end.y) / 2;
+      const width = 2 * label.halfWidth;
+      const height = 18 * label.lineCount + 12;
+      const minY = clearance;
+      const maxY = drawingHeight - clearance - height;
+      const idealX = midX - label.halfWidth;
+      const idealY = midY + (label.reverse ? clearance : -height - clearance);
+      const candidates = [idealY];
+      const step = Math.max(16, Math.ceil((maxY - minY) / 240));
+      for (let y = minY; y <= maxY; y += step) candidates.push(y);
+
+      let best: { x: number; y: number; distance: number } | undefined;
+      for (const y of candidates) {
+        if (y < minY || y > maxY) continue;
+        const bottom = y + height;
+        const occupied: [number, number][] = [];
+        for (const box of obstacles) {
+          if (box.bottom + clearance >= y && box.top - clearance <= bottom) occupied.push([box.left, box.right]);
+        }
+        for (const { start, end, curved } of paths.values()) {
+          const dy = end.y - start.y;
+          if (Math.max(start.y, end.y) + clearance < y || Math.min(start.y, end.y) - clearance > bottom) continue;
+          const first = dy ? Math.max(0, Math.min(1, (y - clearance - start.y) / dy)) : 0;
+          const last = dy ? Math.max(0, Math.min(1, (bottom + clearance - start.y) / dy)) : 1;
+          const xAt = (t: number) => start.x + (end.x - start.x) * (curved ? t * (1 + t) / 2 : t);
+          const x1 = xAt(first);
+          const x2 = xAt(last);
+          occupied.push([Math.min(x1, x2), Math.max(x1, x2)]);
+        }
+
+        occupied.sort((a, b) => a[0] - b[0]);
+        let left = clearance;
+        for (const [min, max] of [...occupied, [drawingWidth, drawingWidth]]) {
+          const right = min - clearance - width;
+          if (left <= right) {
+            const x = Math.max(left, Math.min(right, idealX));
+            const distance = Math.hypot((x - idealX) / 2, y - idealY);
+            if (!best || distance < best.distance) best = { x, y, distance };
+          }
+          left = Math.max(left, max + clearance);
+        }
+      }
+      if (!best) return;
+      obstacles.push({ left: best.x, top: best.y, right: best.x + width, bottom: best.y + height });
+      offsets.set(label.pair, { x: Math.round(best.x - midX), y: Math.round(best.y + 12 - midY) });
+    }
+    return { margin, columns: 1, offsets, order: [] };
+  }
+
   function appendC4Relationships(
     lines: string[], relations: DiagramRelation[], models: DiagramModels, endpoints: ReadonlyMap<string, string>,
     layout: {
       participants?: ReadonlyMap<string, C4LayoutParticipant>;
       scope?: C4LayoutScope;
-      placements?: ReadonlyMap<string, DeploymentPlacement>;
+      deployment?: DeploymentItem[];
     } = {},
   ) {
     const relationships = new Map<string, { from: string; to: string; labels: { name: string; protocol: string }[] }>();
@@ -1583,13 +1696,12 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
 
     let shapeMargin = 0;
     let maxGroupSize = 1;
-    const { placements } = layout;
     const placed = new Set<string>();
     const entries = Array.from(relationships, ([pair, { from, to, labels }]) => {
       const [{ name, protocol }] = labels;
       const label = labels.length === 1 ? name : labels
         .map(entry => [entry.name, entry.protocol && `[${entry.protocol}]`].filter(Boolean).join(' '))
-        .filter(Boolean).join(layout.participants ? '\n\n' : '\n');
+        .filter(Boolean).join('\n\n');
       maxGroupSize = Math.max(maxGroupSize, labels.length);
       const technology = labels.length === 1 ? `, "${c4MermaidText(protocol)}"` : '';
       const statement = `  Rel(${pair}, "${c4MermaidText(label)}"${technology})`;
@@ -1601,23 +1713,23 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
       const extraHeight = (Math.max(labelLines.length, protocolLines.length) - 1) * 6;
       const reverse = placed.has(`${to}, ${from}`);
       placed.add(pair);
-      const gap = deploymentGap(from, to, placements);
       const halfWidth = Math.ceil(width / 2);
-      if (gap) {
-        shapeMargin = Math.max(shapeMargin, 120 + extraHeight, halfWidth - C4_SHAPE_WIDTH / 2 + 52);
-      } else {
-        shapeMargin = Math.max(shapeMargin, 100 + extraHeight, halfWidth + 18);
-      }
+      shapeMargin = Math.max(shapeMargin, 100 + extraHeight, halfWidth + 18);
       const hasProtocolLine = protocolLines.length > 0;
-      return { statement, style: { pair, from, to, hasProtocolLine, halfWidth, extraHeight, reverse, gap } };
+      const lineCount = labelLines.length + protocolLines.length;
+      return { statement, style: { pair, from, to, hasProtocolLine, halfWidth, extraHeight, reverse, lineCount } };
     });
 
     let arrangement;
-    if (layout.participants && relationships.size) {
+    if (relationships.size) {
       const edges = [...relationships.values()];
       const labels = entries.flatMap(({ style }) => style ? [style] : []);
-      arrangement = c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 2, layout.scope)
-        ?? c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 1, layout.scope);
+      if (layout.participants) {
+        arrangement = c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 2, layout.scope)
+          ?? c4RelationshipLabelLayout(layout.participants, edges, labels, maxGroupSize, 1, layout.scope);
+      } else if (layout.deployment && labels.length) {
+        arrangement = deploymentLabelLayout(layout.deployment, edges, labels);
+      }
     }
     if (layout.participants) {
       const order = arrangement?.order ?? [...layout.participants.keys()];
@@ -1636,27 +1748,15 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     }
     if (arrangement) shapeMargin = arrangement.margin;
     if (shapeMargin) {
-      lines.unshift(...c4MermaidLayoutConfig(shapeMargin, Boolean(arrangement)));
+      lines.unshift(...c4MermaidLayoutConfig(shapeMargin, Boolean(layout.participants && arrangement)));
     }
     for (const { statement, style } of entries) {
       lines.push(statement);
       if (!style) continue;
-      const { pair, halfWidth, extraHeight, reverse, gap } = style;
-      if (arrangement) {
-        const { x, y } = arrangement.offsets.get(pair)!;
-        lines.push(`  UpdateRelStyle(${pair}, $offsetY="${y}", $offsetX="${x}")`);
-        continue;
-      }
-      let x = -halfWidth;
-      let above = 81;
-      let below = 66;
-      if (gap) {
-        const distance = Math.round((gap.width + gap.margins * shapeMargin) / 2);
-        x += reverse ? distance : -distance;
-        above = 106;
-        below = 110;
-      }
-      const y = reverse ? below + extraHeight : -above - extraHeight;
+      const { pair, halfWidth, extraHeight, reverse } = style;
+      const offset = arrangement?.offsets.get(pair);
+      const x = offset?.x ?? -halfWidth;
+      const y = offset?.y ?? (reverse ? 66 + extraHeight : -81 - extraHeight);
       lines.push(`  UpdateRelStyle(${pair}, $offsetY="${y}", $offsetX="${x}")`);
     }
     if (arrangement) lines.push(`  UpdateLayoutConfig($c4ShapeInRow="${arrangement.columns}")`);
@@ -1676,25 +1776,28 @@ function createExporters(erdCardinalityApi: ExportCardinalityApi, erdColumnApi: 
     const environment = diagram.c4Environment === 'staging' ? 'Staging' : 'Production';
     const lines = ['C4Deployment', `  title Deployment - ${environment}`];
     const endpoints = new Map<string, string>();
-    const placements = new Map<string, DeploymentPlacement>();
-    function writeNode({ view, model }: typeof views[number], root: number, depth: number) {
+    function writeNode({ view, model }: typeof views[number], depth: number): DeploymentItem {
       const indent = '  '.repeat(depth + 1);
       const id = ids.get(view.id)!;
       if (model.kind === 'c4container') {
         lines.push(indent + c4MermaidElement(model.c4ContainerType === 'database' ? 'ContainerDb' : 'Container', id, model));
         endpoints.set(view.id, id);
-        placements.set(id, { root, depth });
-        return;
+        return { id, height: c4MermaidParticipantHeight(model) };
       }
       lines.push(`${indent}${c4MermaidElement('Deployment_Node', id, model)} {`);
-      const children = grouped.get(view.id);
-      if (children) children.forEach(item => writeNode(item, root, depth + 1));
-      else lines.push(indent + '  ' + C4_DEFAULT_LAYOUT);
+      const children = grouped.get(view.id)?.map(item => writeNode(item, depth + 1)) ?? [];
+      if (!children.length) lines.push(indent + '  ' + C4_DEFAULT_LAYOUT);
       lines.push(indent + '}');
+      const lineCount = (value?: string) => value ? value.split(/\r\n?|\n/).length : 0;
+      const technologies = lineCount(model.c4Technology);
+      const descriptions = lineCount(model.c4Description);
+      const heading = 8 + 18 * Math.max(1, lineCount(model.name))
+        + (technologies ? 5 + 16 * technologies : 0) + (descriptions ? 20 + 14 * descriptions : 0);
+      return { heading, children };
     }
-    grouped.get(null)?.forEach((item, root) => writeNode(item, root, 0));
+    const deployment = grouped.get(null)?.map(item => writeNode(item, 0)) ?? [];
     if (lines.length === 2) lines.push(`  ${C4_DEFAULT_LAYOUT}`);
-    appendC4Relationships(lines, diagram.relations, models, endpoints, { placements });
+    appendC4Relationships(lines, diagram.relations, models, endpoints, { deployment });
     return lines.join('\n') + '\n';
   }
 

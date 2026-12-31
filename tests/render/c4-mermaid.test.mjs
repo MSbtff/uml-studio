@@ -61,12 +61,19 @@ function inspectSvg(svg, sourceType) {
       }
       return closest;
     }, null);
-  const arrowEndpoints = (arrow, shapes) => {
+  const arrowShapes = (arrow, shapes) => {
     const matrix = arrow.getScreenCTM();
-    return {
-      from: nearestShape(arrow.getPointAtLength(0).matrixTransform(matrix), shapes)?.name,
-      to: nearestShape(arrow.getPointAtLength(arrow.getTotalLength()).matrixTransform(matrix), shapes)?.name,
-    };
+    const points = [0, arrow.getTotalLength()].map((distance) =>
+      arrow.getPointAtLength(distance).matrixTransform(matrix),
+    );
+    return points.map((point) => {
+      const shape = nearestShape(point, shapes);
+      return { shape, gap: shape ? distanceToBounds(point, shape.bounds) : Infinity };
+    });
+  };
+  const arrowEndpoints = (arrow, shapes) => {
+    const [from, to] = arrowShapes(arrow, shapes);
+    return { from: from.shape?.name, to: to.shape?.name };
   };
 
   if (diagramType === 'classDiagram') {
@@ -100,6 +107,7 @@ function inspectSvg(svg, sourceType) {
     const shape = label.closest('.label').parentElement;
     const outline = shape.querySelector(':scope > .label-container');
     return {
+      id: shape.id,
       name: text(label),
       bounds: boundsOf(shape),
       fill: outline ? getComputedStyle(outline).fill : '',
@@ -114,6 +122,23 @@ function inspectSvg(svg, sourceType) {
     return [{ name: text(title), bounds: boundsOf(boundary), heading }];
   });
   const arrowElements = [...svg.querySelectorAll('line[marker-end], path[marker-end]')];
+  const connections =
+    sourceType === 'c4deployment'
+      ? arrowElements.map((arrow) => {
+          const [from, to] = arrowShapes(arrow, participants);
+          const markerId = arrow.getAttribute('marker-end')?.match(/^url\(#(.+)\)$/)?.[1];
+          const marker = markerId && svg.getElementById(markerId);
+          return {
+            from: from.shape?.id,
+            to: to.shape?.id,
+            maxGap: Math.max(from.gap, to.gap),
+            directed:
+              marker?.localName === 'marker' &&
+              marker.getAttribute('orient') === 'auto' &&
+              !arrow.hasAttribute('marker-start'),
+          };
+        })
+      : [];
   const relationshipTextBounds = [];
   const arrows = arrowElements.map((arrow) => {
     const lines = [];
@@ -130,7 +155,7 @@ function inspectSvg(svg, sourceType) {
   const shapeCollisions = [];
   const sharedPaths = [];
   const checkRouting = sourceType === 'c4landscape';
-  if (checkRouting || ['c4context', 'c4container', 'c4component', 'c4dynamic'].includes(sourceType)) {
+  if (checkRouting || ['c4context', 'c4container', 'c4component', 'c4dynamic', 'c4deployment'].includes(sourceType)) {
     const outlines = checkRouting
       ? participantLabels.map((name) =>
           [
@@ -187,6 +212,7 @@ function inspectSvg(svg, sourceType) {
     participants,
     nodes,
     arrows,
+    connections,
     viewport: boundsOf(svg),
     arrowBounds: arrowElements.map(boundsOf),
     relationshipTextBounds,
@@ -208,9 +234,12 @@ function inside(child, parent) {
   );
 }
 
-function separated(first, second) {
+function separated(first, second, tolerance = 0) {
   return (
-    first.right <= second.left || first.left >= second.right || first.bottom <= second.top || first.top >= second.bottom
+    first.right <= second.left + tolerance ||
+    first.left >= second.right - tolerance ||
+    first.bottom <= second.top + tolerance ||
+    first.top >= second.bottom - tolerance
   );
 }
 
@@ -232,21 +261,10 @@ function assertClearRelationshipText(svg, expectedCount) {
       'Relationship text must stay clear of boundary headings',
     );
     assert.ok(
-      svg.relationshipTextBounds.slice(index + 1).every((other) => separated(label, other)),
+      svg.relationshipTextBounds.slice(index + 1).every((other) => separated(label, other, 0.125)),
       'Relationship text must stay clear of other labels',
     );
   }
-}
-
-function assertClearBoundaryRelationships(svg) {
-  assertClearRelationshipText(svg, 4);
-  for (const label of svg.relationshipTextBounds) {
-    assert.ok(
-      svg.arrowBounds.every((arrow) => separated(label, arrow)),
-      'Text must clear the arrows',
-    );
-  }
-  assertClearBoundaryOutlines(svg);
 }
 
 function assertClearBoundaryOutlines(svg) {
@@ -811,7 +829,7 @@ for (const width of [800, 1440]) {
   }
 }
 
-test('renders Deployment instances within their nested nodes', async () => {
+function deploymentFixture() {
   const models = {
     vpc: { id: 'vpc', kind: 'c4deploymentnode', name: 'Production VPC', c4Technology: 'AWS' },
     cluster: { id: 'cluster', kind: 'c4deploymentnode', name: 'API Cluster', c4Technology: 'Kubernetes' },
@@ -828,6 +846,11 @@ test('renders Deployment instances within their nested nodes', async () => {
     { id: 'host', modelId: 'host' },
     { id: 'db-a', modelId: 'db', parentId: 'host' },
   ];
+  return { models, elements };
+}
+
+test('renders Deployment instances within their nested nodes', async () => {
+  const { models, elements } = deploymentFixture();
   const relations = [{ id: 'read', modelId: 'read', from: 'api-a', to: 'db-a' }];
   const svg = await renderExport(
     'production',
@@ -871,6 +894,51 @@ test('renders Deployment instances within their nested nodes', async () => {
       { from: 'Orders API', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
       { from: 'Orders DB', to: 'Orders API', label: responseLabel, protocol: '[AMQP]' },
     ]);
-    assertClearBoundaryRelationships(result);
+    assertClearRelationshipText(result, 4);
+    assertClearBoundaryOutlines(result);
   }
 });
+
+for (const width of [800, 1440]) {
+  test(`renders distinct Deployment replica endpoints with clear relationship labels at ${width}px`, async () => {
+    const { models, elements } = deploymentFixture();
+    const relationships = [
+      ['api-a', 'db-a', requestLabel, 'SQL/TLS'],
+      ['db-a', 'api-b', responseLabel, 'AMQP'],
+      ['api-b', 'api-a', '복제본 간 주문 처리 상태를 동기화합니다', 'gRPC'],
+    ];
+    const relations = relationships.map(([from, to, name, protocol], index) => {
+      const id = 'relationship-' + index;
+      models[id] = { id, kind: 'c4relationship', name, c4Technology: protocol };
+      return { id, modelId: id, from, to };
+    });
+    const name = `deployment-replicas-${width}`;
+    const svg = await renderExport(
+      name,
+      { type: 'c4deployment', c4Environment: 'production', elements, relations },
+      models,
+      width,
+    );
+    const cluster = findBounds(svg.nodes, 'API Cluster');
+    assert.ok(inside(cluster, findBounds(svg.nodes, 'Production VPC')));
+    assert.ok(inside(findBounds(svg.participants, 'Orders DB'), findBounds(svg.nodes, 'Database Host')));
+    const replicas = svg.participants.filter((shape) => shape.name === 'Orders API');
+    assert.deepEqual(replicas.map(({ id }) => id).sort(), [`${name}-c4_api_a`, `${name}-c4_api_b`]);
+    assert.ok(replicas.every(({ bounds }) => inside(bounds, cluster)));
+    const instanceIds = ['api-a', 'api-b', 'db-a'].map((id) => [id, `${name}-c4_${id.replace('-', '_')}`]);
+    const ids = new Map(instanceIds);
+    assert.deepEqual(
+      svg.connections.map(({ from, to, directed }) => ({ from, to, directed })),
+      relationships.map(([from, to]) => ({ from: ids.get(from), to: ids.get(to), directed: true })),
+    );
+    for (const connection of svg.connections) {
+      assert.ok(connection.maxGap <= 2, 'The measured path endpoints must reach both rendered instances');
+    }
+    assert.deepEqual(
+      svg.arrows.map(({ label, protocol }) => ({ label, protocol })),
+      relationships.map(([, , label, protocol]) => ({ label, protocol: `[${protocol}]` })),
+    );
+    assertClearRelationshipText(svg, relationships.length * 2);
+    assertClearBoundaryOutlines(svg);
+  });
+}

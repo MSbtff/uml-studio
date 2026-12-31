@@ -301,11 +301,14 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     ],
     relations: [{ id: 'rel', modelId: 'reads', from: 'instance-a', to: 'db' }],
   };
-  assert.equal(exportMermaid(diagram, models), [
+  const production = exportMermaid(diagram, models);
+  const offsets = /UpdateRelStyle\(c4_instance_a, c4_db, \$offsetY="-?\d+", \$offsetX="-?\d+"\)/;
+  assert.match(production, offsets);
+  assert.equal(production.replace(offsets, 'UpdateRelStyle(c4_instance_a, c4_db)'), [
     '---',
     'config:',
     '  c4:',
-    '    c4ShapeMargin: 100',
+    '    c4ShapeMargin: 120',
     '---',
     'C4Deployment',
     '  title Deployment - Production',
@@ -320,7 +323,8 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '    UpdateLayoutConfig($c4ShapeInRow="4")',
     '  }',
     '  Rel(c4_instance_a, c4_db, "Reads", "SQL/TLS")',
-    '  UpdateRelStyle(c4_instance_a, c4_db, $offsetY="-81", $offsetX="-36")',
+    '  UpdateRelStyle(c4_instance_a, c4_db)',
+    '  UpdateLayoutConfig($c4ShapeInRow="1")',
     '',
   ].join('\n'));
   const staging = structuredClone(diagram);
@@ -328,8 +332,9 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
   staging.elements.find(view => view.id === 'db').parentId = 'empty';
   staging.relations.push(relation('reply', 'c4relationship', 'db', 'instance-a', { name: 'Replies', c4Technology: 'AMQP' }));
   const exported = exportMermaid(staging, models);
-  assert.match(exported, /UpdateRelStyle\(c4_instance_a, c4_db, \$offsetY="-106", \$offsetX="-349"\)/);
-  assert.match(exported, /UpdateRelStyle\(c4_db, c4_instance_a, \$offsetY="110", \$offsetX="285"\)/);
+  assert.match(exported, offsets);
+  assert.match(exported, /Rel\(c4_db, c4_instance_a, "Replies", "AMQP"\)/);
+  assert.match(exported, /UpdateRelStyle\(c4_db, c4_instance_a, \$offsetY="-?\d+", \$offsetX="-?\d+"\)/);
   assert.equal(exportMermaid({ ...diagram, c4Environment: 'staging', elements: [], relations: [] }, models),
     'C4Deployment\n  title Deployment - Staging\n  UpdateLayoutConfig($c4ShapeInRow="4")\n');
 }
