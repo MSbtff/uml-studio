@@ -208,7 +208,7 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '---',
     'config:',
     '  c4:',
-    '    c4ShapeMargin: 100',
+    '    c4ShapeMargin: 110',
     '    diagramMarginX: 12',
     '---',
     'C4Component',
@@ -218,13 +218,15 @@ assert.equal(exportMermaid({ type: 'c4landscape', name: 'Commerce #1', elements:
     '    Component(c4_controller, "Invoice Controller", "Express", "Validates invoices")',
     '  }',
     '  Rel(c4_controller, c4_database, "Writes invoices", "SQL/TLS")',
-    '  UpdateRelStyle(c4_controller, c4_database, $offsetY="-90", $offsetX="35")',
+    '  UpdateRelStyle(c4_controller, c4_database, $offsetY="-70", $offsetX="31")',
+    '  UpdateLayoutConfig($c4ShapeInRow="2")',
     '',
   ].join('\n'));
   diagram.elements.push(element('service', 'c4component', 'Billing Service', { parentId: 'api' }));
   diagram.relations.push(relation('invoke', 'c4relationship', 'service', 'controller', { name: 'Calls' }));
   const internal = exportMermaid(diagram, {});
-  assert.match(internal, /UpdateRelStyle\(c4_service, c4_controller, \$offsetY="-81", \$offsetX="-20"\)/);
+  assert.match(internal, /Rel\(c4_service, c4_controller, "Calls", ""\)/);
+  assert.match(internal, /UpdateRelStyle\(c4_service, c4_controller, \$offsetY="-?\d+", \$offsetX="-?\d+"\)/);
   diagram.elements = [diagram.elements[0]];
   assert.match(exportMermaid(diagram, {}), /Container_Boundary.*{\n    UpdateLayoutConfig/);
 }

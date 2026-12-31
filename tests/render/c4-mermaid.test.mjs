@@ -130,7 +130,7 @@ function inspectSvg(svg, sourceType) {
   const shapeCollisions = [];
   const sharedPaths = [];
   const checkRouting = sourceType === 'c4landscape';
-  if (checkRouting || ['c4context', 'c4container', 'c4dynamic'].includes(sourceType)) {
+  if (checkRouting || ['c4context', 'c4container', 'c4component', 'c4dynamic'].includes(sourceType)) {
     const outlines = checkRouting
       ? participantLabels.map((name) =>
           [
@@ -245,6 +245,12 @@ function assertClearBoundaryRelationships(svg) {
       svg.arrowBounds.every((arrow) => separated(label, arrow)),
       'Text must clear the arrows',
     );
+  }
+  assertClearBoundaryOutlines(svg);
+}
+
+function assertClearBoundaryOutlines(svg) {
+  for (const label of svg.relationshipTextBounds) {
     assert.ok(
       svg.nodes.every(({ bounds }) => inside(label, bounds) || separated(label, bounds)),
       'Text must clear the node outlines',
@@ -430,9 +436,71 @@ test('renders L3 components inside their container boundary and a sibling contai
       { from: 'Order Repository', to: 'Orders DB', label: requestLabel, protocol: '[SQL/TLS]' },
       { from: 'Orders DB', to: 'Order Repository', label: responseLabel, protocol: '[AMQP]' },
     ]);
-    assertClearBoundaryRelationships(result);
+    assertClearRelationshipText(result, 4);
+    assertClearBoundaryOutlines(result);
   }
 });
+
+for (const width of [800, 1440]) {
+  test(`renders L3 internal and cross-boundary relationships with clear labels at ${width}px`, async () => {
+    const models = {
+      api: {
+        id: 'api',
+        kind: 'c4container',
+        name: 'Orders API',
+        c4Technology: 'Node.js',
+        c4Description: 'Handles checkout',
+      },
+      buyer: { id: 'buyer', kind: 'c4person', name: 'Buyer' },
+      db: { id: 'db', kind: 'c4container', name: 'Orders DB', c4ContainerType: 'database' },
+      controller: { id: 'controller', kind: 'c4component', name: 'Order Controller', c4Technology: 'Express' },
+      service: { id: 'service', kind: 'c4component', name: 'Order Service', c4Technology: 'TypeScript' },
+      repository: { id: 'repository', kind: 'c4component', name: 'Order Repository', c4Technology: 'TypeScript' },
+    };
+    const internal = ['controller', 'service', 'repository'];
+    const external = ['buyer', 'db'];
+    const elements = [
+      ...external.map((id) => ({ id, modelId: id })),
+      { id: 'container-boundary', modelId: 'api', c4Boundary: true },
+      ...internal.map((id) => ({ id, modelId: id, parentId: 'container-boundary' })),
+    ];
+    const relationships = [
+      ['buyer', 'controller', requestLabel, 'HTTPS'],
+      ['controller', 'service', requestLabel, 'JSON/RPC'],
+      ['service', 'repository', responseLabel, 'gRPC'],
+      ['repository', 'db', requestLabel, 'SQL/TLS'],
+      ['db', 'repository', responseLabel, 'AMQP'],
+      ['service', 'buyer', responseLabel, 'SSE'],
+    ];
+    const relations = relationships.map(([from, to, name, protocol], index) => {
+      const id = 'relationship-' + index;
+      models[id] = { id, kind: 'c4relationship', name, c4Technology: protocol };
+      return { id, modelId: id, from, to };
+    });
+    const result = await renderExport(`l3-mixed-${width}`, { type: 'c4component', elements, relations }, models, width);
+    const boundary = findBounds(result.nodes, 'Orders API');
+    for (const id of internal) {
+      assert.ok(inside(findBounds(result.participants, models[id].name), boundary));
+    }
+    for (const id of external) {
+      assert.ok(separated(findBounds(result.participants, models[id].name), boundary));
+    }
+    for (const label of ['[CONTAINER]', 'Node.js', 'Handles checkout']) {
+      assert.ok(result.labels.includes(label));
+    }
+    assert.deepEqual(
+      result.arrows,
+      relationships.map(([from, to, label, protocol]) => ({
+        from: models[from].name,
+        to: models[to].name,
+        label,
+        protocol: `[${protocol}]`,
+      })),
+    );
+    assertClearRelationshipText(result, relationships.length * 2);
+    assertClearBoundaryOutlines(result);
+  });
+}
 
 const engine = { id: 'engine', kind: 'c4component', name: 'Billing Engine' };
 const codeBoundary = { id: 'component-boundary', modelId: 'engine', c4Boundary: true };
