@@ -154,7 +154,7 @@ function inspectSvg(svg, sourceType) {
   const pathCollisions = [];
   const shapeCollisions = [];
   const sharedPaths = [];
-  const checkRouting = sourceType === 'c4landscape';
+  const checkRouting = sourceType === 'c4landscape' || sourceType === 'c4deployment';
   if (checkRouting || ['c4context', 'c4container', 'c4component', 'c4dynamic', 'c4deployment'].includes(sourceType)) {
     const outlines = checkRouting
       ? participantLabels.map((name) =>
@@ -167,7 +167,7 @@ function inspectSvg(svg, sourceType) {
             .map((shape) => ({ shape, inverse: shape.getScreenCTM().inverse() })),
         )
       : [];
-    if (outlines.some((parts) => !parts.length)) throw new Error('Missing Landscape participant outline');
+    if (outlines.some((parts) => !parts.length)) throw new Error('Missing C4 participant outline');
     const inversePaths = checkRouting ? arrowElements.map((arrow) => arrow.getScreenCTM().inverse()) : [];
     for (const [index, arrow] of arrowElements.entries()) {
       const matrix = arrow.getScreenCTM();
@@ -849,6 +849,22 @@ function deploymentFixture() {
   return { models, elements };
 }
 
+function assertDeploymentRelationships(svg, name, relationships) {
+  const instance = (id) => `${name}-c4_${id.replace('-', '_')}`;
+  assert.deepEqual(
+    svg.connections.map(({ from, to, directed }) => ({ from, to, directed })),
+    relationships.map(([from, to]) => ({ from: instance(from), to: instance(to), directed: true })),
+  );
+  assert.ok(
+    svg.connections.every(({ maxGap }) => maxGap <= 2),
+    'Paths must reach their rendered instances',
+  );
+  assert.deepEqual(
+    svg.arrows.map(({ label, protocol }) => ({ label, protocol })),
+    relationships.map(([, , label, protocol]) => ({ label, protocol: `[${protocol}]` })),
+  );
+}
+
 test('renders Deployment instances within their nested nodes', async () => {
   const { models, elements } = deploymentFixture();
   const relations = [{ id: 'read', modelId: 'read', from: 'api-a', to: 'db-a' }];
@@ -925,19 +941,64 @@ for (const width of [800, 1440]) {
     const replicas = svg.participants.filter((shape) => shape.name === 'Orders API');
     assert.deepEqual(replicas.map(({ id }) => id).sort(), [`${name}-c4_api_a`, `${name}-c4_api_b`]);
     assert.ok(replicas.every(({ bounds }) => inside(bounds, cluster)));
-    const instanceIds = ['api-a', 'api-b', 'db-a'].map((id) => [id, `${name}-c4_${id.replace('-', '_')}`]);
-    const ids = new Map(instanceIds);
-    assert.deepEqual(
-      svg.connections.map(({ from, to, directed }) => ({ from, to, directed })),
-      relationships.map(([from, to]) => ({ from: ids.get(from), to: ids.get(to), directed: true })),
-    );
-    for (const connection of svg.connections) {
-      assert.ok(connection.maxGap <= 2, 'The measured path endpoints must reach both rendered instances');
+    assertDeploymentRelationships(svg, name, relationships);
+    assertClearRelationshipText(svg, relationships.length * 2);
+    assertClearBoundaryOutlines(svg);
+  });
+}
+
+for (const width of [800, 1440]) {
+  test(`routes Deployment links around replicas in different nested nodes at ${width}px`, async () => {
+    const { models, elements } = deploymentFixture();
+    for (const [id, name, c4Technology] of [
+      ['zone', 'Recovery Zone', 'AWS'],
+      ['rack', 'Recovery Rack', 'Kubernetes'],
+      ['pod', 'Recovery Pod', 'Linux'],
+    ]) {
+      models[id] = { id, kind: 'c4deploymentnode', name, c4Technology };
     }
-    assert.deepEqual(
-      svg.arrows.map(({ label, protocol }) => ({ label, protocol })),
-      relationships.map(([, , label, protocol]) => ({ label, protocol: `[${protocol}]` })),
+    elements.push(
+      { id: 'zone', modelId: 'zone' },
+      { id: 'rack', modelId: 'rack', parentId: 'zone' },
+      { id: 'pod', modelId: 'pod', parentId: 'rack' },
+      { id: 'api-c', modelId: 'api', parentId: 'pod' },
     );
+    const relationships = [
+      ['api-a', 'db-a', requestLabel, 'SQL/TLS'],
+      ['db-a', 'api-b', responseLabel, 'AMQP'],
+      ['api-b', 'api-a', '복제본 간 주문 처리 상태를 동기화합니다', 'gRPC'],
+      ['api-c', 'db-a', responseLabel, 'SQL/TLS'],
+      ['db-a', 'api-c', requestLabel, 'AMQP'],
+      ['api-a', 'api-c', responseLabel, 'gRPC'],
+      ['api-c', 'api-b', requestLabel, 'gRPC'],
+    ];
+    const relations = relationships.map(([from, to, name, protocol], index) => {
+      const id = 'relationship-' + index;
+      models[id] = { id, kind: 'c4relationship', name, c4Technology: protocol };
+      return { id, modelId: id, from, to };
+    });
+    const name = `deployment-cross-node-${width}`;
+    const svg = await renderExport(
+      name,
+      { type: 'c4deployment', c4Environment: 'production', elements, relations },
+      models,
+      width,
+    );
+    assertDeploymentRelationships(svg, name, relationships);
+    for (const [id, node] of [
+      ['api-a', 'API Cluster'],
+      ['api-b', 'API Cluster'],
+      ['api-c', 'Recovery Pod'],
+      ['db-a', 'Database Host'],
+    ]) {
+      const bounds = svg.participants.find(
+        ({ id: shapeId }) => shapeId === `${name}-c4_${id.replace('-', '_')}`,
+      ).bounds;
+      assert.ok(inside(bounds, findBounds(svg.nodes, node)), `${id} must stay in ${node}`);
+    }
+    assert.ok(inside(findBounds(svg.nodes, 'API Cluster'), findBounds(svg.nodes, 'Production VPC')));
+    assert.ok(inside(findBounds(svg.nodes, 'Recovery Pod'), findBounds(svg.nodes, 'Recovery Rack')));
+    assert.ok(inside(findBounds(svg.nodes, 'Recovery Rack'), findBounds(svg.nodes, 'Recovery Zone')));
     assertClearRelationshipText(svg, relationships.length * 2);
     assertClearBoundaryOutlines(svg);
   });
